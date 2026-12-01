@@ -1,0 +1,9 @@
+# Ambiente local
+venv/
+.env
+__pycache__/
+*.py[cod]
+*.log
+
+# Credenciais locais (nunca versionar)
+.streamlit/secrets.toml

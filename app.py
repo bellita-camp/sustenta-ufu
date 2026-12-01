@@ -1,4 +1,5 @@
 import hashlib
+import os
 from datetime import date
 import pandas as pd
 import plotly.express as px
@@ -47,9 +48,17 @@ st.markdown(
 )
 
 
+def get_secret(nome: str) -> str:
+    """Lê de .streamlit/secrets.toml (local) ou de variáveis de ambiente (deploy)."""
+    try:
+        return st.secrets[nome]
+    except Exception:
+        return os.environ.get(nome, "")
+
+
 @st.cache_resource
 def init_connection() -> Client:
-    return create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
+    return create_client(get_secret("SUPABASE_URL"), get_secret("SUPABASE_KEY"))
 
 
 supabase = init_connection()
@@ -71,31 +80,42 @@ def tela_autenticacao():
         st.caption("Faça login com a credencial oficial da diretoria.")
 
         with st.form("form_login"):
-            email = st.text_input("E-mail", value="isabella.felipe@ufu.br")
+            email = st.text_input("E-mail", placeholder="seu.email@ufu.br")
             senha = st.text_input("Senha", type="password")
             
             if st.form_submit_button("Acessar Dashboard", use_container_width=True):
-                if email.strip().lower() == "isabella.felipe@ufu.br" and senha == "Sustenta2026!":
+                email_limpo = email.strip().lower()
+                master_email = get_secret("MASTER_EMAIL").strip().lower()
+                master_senha = get_secret("MASTER_SENHA")
+
+                if (
+                    master_email
+                    and master_senha
+                    and email_limpo == master_email
+                    and senha == master_senha
+                ):
                     st.session_state.logado = True
-                    st.session_state.usuario_nome = "Isabella Felipe"
+                    st.session_state.usuario_nome = (
+                        get_secret("MASTER_NOME") or "Diretoria"
+                    )
                     st.rerun()
-                else:
-                    try:
-                        res = (
-                            supabase.table("usuarios")
-                            .select("*")
-                            .eq("email", email.strip().lower())
-                            .eq("senha_hash", hash_senha(senha))
-                            .execute()
-                        )
-                        if res.data:
-                            st.session_state.logado = True
-                            st.session_state.usuario_nome = res.data[0]["nome"]
-                            st.rerun()
-                        else:
-                            st.error("E-mail ou senha incorretos.")
-                    except Exception:
+
+                try:
+                    res = supabase.rpc(
+                        "autenticar",
+                        {
+                            "p_email": email_limpo,
+                            "p_senha_hash": hash_senha(senha),
+                        },
+                    ).execute()
+                    if res.data:
+                        st.session_state.logado = True
+                        st.session_state.usuario_nome = res.data[0]["nome"]
+                        st.rerun()
+                    else:
                         st.error("E-mail ou senha incorretos.")
+                except Exception:
+                    st.error("E-mail ou senha incorretos.")
 
 
 def dashboard_principal():
