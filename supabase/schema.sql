@@ -67,6 +67,49 @@ $$;
 revoke all on function public.autenticar(text, text) from public;
 grant execute on function public.autenticar(text, text) to anon, authenticated;
 
+-- Cadastro ----------------------------------------------------
+-- Cada pessoa cria o próprio acesso usando a senha mestre. O hash
+-- abaixo é o SHA-256 de "Sustenta2026!" (senha mestra padrão).
+-- Se você trocar a senha mestra, gere o novo hash e atualize aqui:
+--   python3 -c "import hashlib; print(hashlib.sha256(b'NOVA_SENHA').hexdigest())"
+create or replace function public.cadastrar_usuario(
+    p_nome text,
+    p_email text,
+    p_senha_hash text
+)
+returns table (nome text)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_nome text := trim(coalesce(p_nome, ''));
+    v_email text := lower(trim(coalesce(p_email, '')));
+    v_hash_mestre text := 'd076a4d25f20c38ad37174f35a24147799438d39689e962aabd48473555b1a2c';
+begin
+    if v_nome = '' then
+        raise exception 'Informe o nome completo.';
+    end if;
+    if v_email = '' or position('@' in v_email) = 0 then
+        raise exception 'Informe um e-mail válido.';
+    end if;
+    if coalesce(p_senha_hash, '') <> v_hash_mestre then
+        raise exception 'Senha mestre inválida.';
+    end if;
+    if exists (select 1 from public.usuarios u where u.email = v_email) then
+        raise exception 'E-mail já cadastrado.';
+    end if;
+
+    insert into public.usuarios (nome, email, senha_hash)
+    values (v_nome, v_email, p_senha_hash);
+
+    return query select v_nome;
+end;
+$$;
+
+revoke all on function public.cadastrar_usuario(text, text, text) from public;
+grant execute on function public.cadastrar_usuario(text, text, text) to anon, authenticated;
+
 -- Usuário inicial ---------------------------------------------
 -- Gere o hash com:
 --   python3 -c "import hashlib; print(hashlib.sha256(b'SUA_SENHA').hexdigest())"
