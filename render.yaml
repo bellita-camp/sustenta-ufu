@@ -13,7 +13,5 @@ services:
         sync: false
       - key: MASTER_EMAIL
         sync: false
-      - key: MASTER_SENHA
-        sync: false
       - key: MASTER_NOME
         value: Isabella Felipe
