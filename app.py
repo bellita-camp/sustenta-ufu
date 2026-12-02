@@ -142,10 +142,12 @@ def email_valido(email: str) -> bool:
     return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email or ""))
 
 
-def entrar(email: str, nome: str) -> None:
+def entrar(email: str, nome: str, admin: bool = False, senha_hash: str = "") -> None:
     st.session_state.logado = True
     st.session_state.usuario_nome = nome
     st.session_state.usuario_email = email
+    st.session_state.usuario_admin = bool(admin)
+    st.session_state.usuario_hash = senha_hash
     st.session_state.pop("liv_historico", None)
     st.rerun()
 
@@ -154,6 +156,10 @@ if "logado" not in st.session_state:
     st.session_state.logado = False
     st.session_state.usuario_nome = ""
     st.session_state.usuario_email = ""
+if "usuario_admin" not in st.session_state:
+    st.session_state.usuario_admin = False
+if "usuario_hash" not in st.session_state:
+    st.session_state.usuario_hash = ""
 
 
 def tela_autenticacao():
@@ -204,6 +210,8 @@ def tela_autenticacao():
                     elif not senha:
                         st.error("Informe sua senha.")
                     else:
+                        senha_hash = hash_senha(senha)
+
                         # Acesso de emergência da diretoria (opcional, via secrets).
                         master_email = (get_secret("MASTER_EMAIL") or "").strip().lower()
                         if (
@@ -214,6 +222,8 @@ def tela_autenticacao():
                             entrar(
                                 email_limpo,
                                 get_secret("MASTER_NOME") or "Diretoria",
+                                admin=True,
+                                senha_hash=senha_hash,
                             )
 
                         try:
@@ -221,11 +231,23 @@ def tela_autenticacao():
                                 "autenticar",
                                 {
                                     "p_email": email_limpo,
-                                    "p_senha_hash": hash_senha(senha),
+                                    "p_senha_hash": senha_hash,
                                 },
                             ).execute()
                             if res.data:
-                                entrar(email_limpo, res.data[0]["nome"])
+                                usuario = res.data[0]
+                                if usuario.get("aprovado"):
+                                    entrar(
+                                        email_limpo,
+                                        usuario["nome"],
+                                        admin=bool(usuario.get("admin")),
+                                        senha_hash=senha_hash,
+                                    )
+                                else:
+                                    st.warning(
+                                        "Seu cadastro foi criado, mas ainda está "
+                                        "**aguardando a aprovação** de um administrador."
+                                    )
                             else:
                                 st.error(
                                     "E-mail ou senha incorretos. Se ainda não tem "
@@ -239,8 +261,8 @@ def tela_autenticacao():
 
         with aba_cadastro:
             st.markdown(
-                "Crie seu acesso individual. O e-mail cadastrado será o mesmo "
-                "usado para entrar no painel."
+                "Crie seu acesso individual. O cadastro fica **pendente** até "
+                "a aprovação de um administrador."
             )
             with st.form("form_cadastro", clear_on_submit=True):
                 nome = st.text_input("Nome completo *", placeholder="Seu nome")
@@ -274,8 +296,8 @@ def tela_autenticacao():
                                 },
                             ).execute()
                             st.session_state.flash_auth = (
-                                f"Cadastro de **{nome_limpo}** criado! "
-                                "Agora entre com seu e-mail e senha."
+                                f"Cadastro de **{nome_limpo}** enviado! "
+                                "Aguarde a aprovação de um administrador para entrar."
                             )
                             st.session_state.pending_login_email = email_novo_limpo
                             st.session_state.forcar_tab_login = True
@@ -352,6 +374,97 @@ def _card_alerta(alerta: dict) -> str:
     </div>"""
 
 
+def render_equipe():
+    st.title("👥 Equipe & Aprovações")
+    st.caption(
+        "Novos cadastros entram como pendentes. Aprove apenas pessoas da equipe "
+        "Sustenta. A aprovação libera o acesso ao dashboard."
+    )
+
+    token = (get_secret("ADMIN_TOKEN") or "").strip()
+    if not token:
+        st.error(
+            "O token de administrador não está configurado. Defina a variável "
+            "`ADMIN_TOKEN` no Render (ou no secrets.toml local)."
+        )
+        return
+
+    try:
+        resposta = supabase.rpc("listar_usuarios", {"p_token": token}).execute()
+        usuarios = resposta.data or []
+    except Exception as exc:
+        st.error(f"Não foi possível carregar a equipe: {exc}")
+        return
+
+    pendentes = [u for u in usuarios if not u.get("aprovado")]
+    aprovados = [u for u in usuarios if u.get("aprovado")]
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("⏳ Aguardando aprovação", len(pendentes))
+    c2.metric("✅ Equipe aprovada", len(aprovados))
+    c3.metric(
+        "👑 Administradores",
+        sum(1 for u in usuarios if u.get("admin")),
+    )
+
+    st.markdown("### ⏳ Cadastros pendentes")
+    if not pendentes:
+        st.success("Nenhum cadastro pendente no momento. 🌿")
+    else:
+        for usuario in pendentes:
+            with st.container(border=True):
+                info, aprovar, recusar = st.columns([4, 1, 1])
+                with info:
+                    st.markdown(
+                        f"**{html_lib.escape(usuario['nome'])}**  \n"
+                        f"✉️ {html_lib.escape(usuario['email'])}  \n"
+                        f"📅 Solicitado em {formatar_data(usuario.get('criado_em'))}"
+                    )
+                if aprovar.button(
+                    "✔ Aprovar",
+                    key=f"aprovar_{usuario['id']}",
+                    use_container_width=True,
+                ):
+                    try:
+                        supabase.rpc(
+                            "aprovar_usuario",
+                            {"p_token": token, "p_usuario_id": usuario["id"]},
+                        ).execute()
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Erro ao aprovar: {exc}")
+                if recusar.button(
+                    "🗑️ Recusar",
+                    key=f"recusar_{usuario['id']}",
+                    use_container_width=True,
+                ):
+                    try:
+                        supabase.rpc(
+                            "excluir_usuario",
+                            {"p_token": token, "p_usuario_id": usuario["id"]},
+                        ).execute()
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Erro ao recusar: {exc}")
+
+    st.markdown("### ✅ Equipe com acesso")
+    if not aprovados:
+        st.caption("Nenhum usuário aprovado ainda.")
+    else:
+        for usuario in aprovados:
+            papel = "👑 Administrador" if usuario.get("admin") else "🌱 Equipe"
+            classe = "badge-atraso" if usuario.get("admin") else "badge"
+            st.markdown(
+                f"""
+                <div class="card-item">
+                    <span class="badge {classe}">{papel}</span>
+                    <h4 style="margin: 8px 0 4px 0;">{html_lib.escape(usuario['nome'])}</h4>
+                    <p style="margin: 0; color: #A7F3D0;">✉️ {html_lib.escape(usuario['email'])}</p>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+
+
 def dashboard_principal():
     df_demandas, df_fin, erro_dados = carregar_dados()
     resumo = calcular_resumo(df_demandas, df_fin)
@@ -362,18 +475,25 @@ def dashboard_principal():
         st.caption(f"Olá, **{st.session_state.usuario_nome}**")
         if st.session_state.get("usuario_email"):
             st.caption(f"✉️ {st.session_state.usuario_email}")
+        if st.session_state.usuario_admin:
+            st.caption("👑 Administrador(a)")
         st.divider()
+
+        opcoes_menu = [
+            "📊 Visão Geral & Metas",
+            "🔔 Notificações",
+            "⏳ Demandas Pendentes",
+            "✅ Demandas Concluídas",
+            "🤝 Ideias & Parcerias",
+            "💰 Gestão Financeira",
+            "🤖 Liv — Assistente",
+        ]
+        if st.session_state.usuario_admin:
+            opcoes_menu.append("👥 Equipe & Aprovações")
+
         menu = st.radio(
             "Navegação",
-            [
-                "📊 Visão Geral & Metas",
-                "🔔 Notificações",
-                "⏳ Demandas Pendentes",
-                "✅ Demandas Concluídas",
-                "🤝 Ideias & Parcerias",
-                "💰 Gestão Financeira",
-                "🤖 Liv — Assistente",
-            ],
+            opcoes_menu,
             key="menu_principal",
         )
         if alertas:
@@ -388,6 +508,8 @@ def dashboard_principal():
             st.session_state.logado = False
             st.session_state.usuario_nome = ""
             st.session_state.usuario_email = ""
+            st.session_state.usuario_admin = False
+            st.session_state.usuario_hash = ""
             st.session_state.pop("liv_historico", None)
             st.rerun()
 
@@ -693,6 +815,9 @@ def dashboard_principal():
 
     elif menu == "🤖 Liv — Assistente":
         render_liv(resumo, st.session_state.usuario_nome)
+
+    elif menu == "👥 Equipe & Aprovações" and st.session_state.usuario_admin:
+        render_equipe()
 
 
 if st.session_state.logado:

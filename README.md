@@ -5,7 +5,7 @@ Dashboard em **Streamlit** para a empresa júnior Sustenta UFU, com dados no
 
 ## Funcionalidades
 
-- Cadastro individual + login com e-mail e senha (hash SHA-256 no Supabase)
+- Cadastro individual com **aprovação de administrador** + login com e-mail e senha
 - Visão geral com totais, média financeira e meta mensal
 - **Calendário interativo** de prazos na aba inicial
 - **Notificações** de prazos vencidos/próximos e de meta atingida
@@ -19,7 +19,16 @@ A senha mestre padrão da diretoria é **`Sustenta2026!`**.
 
 1. Na tela inicial, abra a aba **Criar cadastro**.
 2. Informe nome completo, e-mail individual e a senha mestre.
-3. Depois, entre na aba **Entrar** usando o e-mail cadastrado e a senha mestre.
+3. O cadastro fica **pendente** até um administrador aprovar.
+4. Depois da aprovação, entre na aba **Entrar** com o e-mail e a senha mestre.
+
+A conta inicial de administradora é criada pelo SQL:
+
+- **E-mail:** `isabella.felipe@ufu.br`
+- **Senha:** a senha mestre
+
+Com ela, acesse **👥 Equipe & Aprovações** para aprovar ou recusar novos
+cadastros. Outros administradores podem ser criados diretamente no Supabase.
 
 O cadastro grava o usuário na tabela `usuarios` do Supabase por meio da função
 `cadastrar_usuario`. Por isso, rode o SQL atualizado antes de usar o cadastro:
@@ -27,8 +36,8 @@ O cadastro grava o usuário na tabela `usuarios` do Supabase por meio da funçã
 > **Supabase → SQL Editor → cole o conteúdo de
 > [`supabase/schema.sql`](supabase/schema.sql) → Run.**
 
-Se o banco já estava configurado antes, basta rodar novamente o bloco
-**Cadastro** do arquivo (a função `cadastrar_usuario`).
+Se o banco já estava configurado antes, rode novamente o arquivo inteiro: ele
+adiciona as colunas de aprovação e as funções de administração.
 
 Para trocar a senha mestra, ajuste `SENHA_MESTRA_PADRAO` em `app.py` **e** o hash
 dentro de `cadastrar_usuario` no `schema.sql`.
@@ -46,6 +55,9 @@ Crie `.streamlit/secrets.toml` (não versionado):
 ```toml
 SUPABASE_URL = "https://SEU-PROJETO.supabase.co"
 SUPABASE_KEY = "sb_publishable_..."
+
+# Token secreto usado pela aba "Equipe & Aprovações" (não versionar)
+ADMIN_TOKEN = "um-token-longo-e-aleatorio"
 
 # Opcional: acesso de emergência da diretoria
 MASTER_EMAIL = "seu.email@ufu.br"
@@ -65,7 +77,7 @@ O app abre em `http://localhost:8501`.
 O arquivo [`render.yaml`](render.yaml) descreve o serviço. No Render:
 
 1. **New → Blueprint** e conecte o repositório `bellita-camp/sustenta-ufu`.
-2. Preencha as variáveis `SUPABASE_URL` e `SUPABASE_KEY`.
+2. Preencha as variáveis `SUPABASE_URL`, `SUPABASE_KEY` e `ADMIN_TOKEN`.
 3. Após o deploy, adicione o domínio `dashboard.sustentaconsultoria.com` em
    **Settings → Custom Domains**.
 4. No DNS da Hostinger, crie um `CNAME` com nome `dashboard` apontando para o
@@ -82,5 +94,7 @@ streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headl
 - `.streamlit/secrets.toml` e `venv/` estão no `.gitignore`.
 - A tabela `usuarios` tem RLS habilitado e só é acessível pelas funções
   `autenticar` e `cadastrar_usuario` (`security definer`).
-- A senha mestra é compartilhada pela diretoria; para uma segurança mais forte,
-  migre o login para o **Supabase Auth** e use senhas individuais.
+- Todo cadastro novo nasce **pendente**; só entra após aprovação de um admin.
+- A aprovação usa a variável secreta `ADMIN_TOKEN`, que **não** fica no repositório.
+- A senha mestra é compartilhada pela diretoria; para uma segurança ainda mais
+  forte, migre o login para o **Supabase Auth** e use senhas individuais.
