@@ -11,6 +11,8 @@ services:
         sync: false
       - key: SUPABASE_KEY
         sync: false
+      - key: ADMIN_TOKEN
+        sync: false
       - key: MASTER_EMAIL
         sync: false
       - key: MASTER_NOME
