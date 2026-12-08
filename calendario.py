@@ -12,10 +12,10 @@ import streamlit.components.v1 as components
 from comum import formatar_moeda, para_data
 
 _CORES = {
-    "Pendente": "#F59E0B",
-    "Concluída": "#10B981",
-    "Ideia/Parceria": "#38BDF8",
-    "Financeiro": "#A78BFA",
+    "Pendente": "#D9912F",
+    "Concluída": "#2F8F63",
+    "Ideia/Parceria": "#1C9CAF",
+    "Financeiro": "#6A7FA6",
 }
 
 _HTML = """
@@ -27,15 +27,16 @@ _HTML = """
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-    background: #0B130E;
-    color: #ECFDF5;
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: #FFFFFF;
+    color: #0F2A21;
   }
   .cal {
-    background: #132119;
-    border: 1px solid #1F3A2B;
-    border-radius: 16px;
-    padding: 16px;
+    background: #FFFFFF;
+    border: 1px solid #E1EBE3;
+    border-radius: 20px;
+    padding: 18px;
+    box-shadow: 0 18px 40px -34px rgba(15,42,33,.4);
   }
   .cal-topo {
     display: flex;
@@ -43,21 +44,26 @@ _HTML = """
     justify-content: space-between;
     gap: 8px;
     flex-wrap: wrap;
-    margin-bottom: 12px;
+    margin-bottom: 14px;
   }
-  .cal-titulo { font-size: 18px; font-weight: 700; letter-spacing: .2px; }
+  .cal-titulo {
+    font-family: "Sora", "Inter", sans-serif;
+    font-size: 17px; font-weight: 700; letter-spacing: -.02em;
+    color: #12362A;
+  }
   .cal-acoes { display: flex; gap: 6px; }
   .cal-acoes button {
-    background: #064E3B;
-    color: #D1FAE5;
-    border: 1px solid #10B98155;
-    border-radius: 10px;
+    background: #F1F8F3;
+    color: #17553B;
+    border: 1px solid #D9E9DF;
+    border-radius: 9px;
     padding: 6px 12px;
     cursor: pointer;
-    font-weight: 700;
-    font-size: 14px;
+    font-weight: 600;
+    font-size: 13px;
+    transition: background .15s, border-color .15s;
   }
-  .cal-acoes button:hover { background: #065F46; }
+  .cal-acoes button:hover { background: #E4F5EB; border-color: #A9D6BA; }
   .semana, .dias {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -65,59 +71,63 @@ _HTML = """
   }
   .semana div {
     text-align: center;
-    font-size: 11px;
+    font-size: 10.5px;
     text-transform: uppercase;
-    letter-spacing: .6px;
-    color: #6EE7B7;
+    letter-spacing: .07em;
+    color: #6D8879;
+    font-weight: 700;
     padding: 4px 0;
   }
   .dia {
-    min-height: 78px;
-    border: 1px solid #1F3A2B;
-    background: #0F1B14;
-    border-radius: 10px;
-    padding: 5px 6px;
+    min-height: 80px;
+    border: 1px solid #E7F0E9;
+    background: #FBFDFB;
+    border-radius: 11px;
+    padding: 6px;
     cursor: pointer;
-    transition: border-color .15s, transform .15s;
+    transition: border-color .15s, transform .15s, background .15s;
     overflow: hidden;
   }
-  .dia:hover { border-color: #10B981; transform: translateY(-1px); }
-  .dia.fora { opacity: .35; cursor: default; }
-  .dia.hoje { border: 2px solid #10B981; box-shadow: 0 0 0 2px #10B98122 inset; }
-  .dia.selecionado { background: #0B2A1D; border-color: #6EE7B7; }
-  .num { font-size: 12px; font-weight: 700; color: #A7F3D0; margin-bottom: 4px; }
+  .dia:hover { border-color: #8FD4AE; background: #F7FCF8; transform: translateY(-1px); }
+  .dia.fora { opacity: .38; cursor: default; }
+  .dia.hoje { border: 1.5px solid #2F8F63; box-shadow: inset 0 0 0 2px #E4F5EB; }
+  .dia.selecionado { background: #EDF8F1; border-color: #4FAF7C; }
+  .num { font-size: 12px; font-weight: 700; color: #3F6352; margin-bottom: 5px; }
   .dia.hoje .num {
-    background: #10B981; color: #04130B; border-radius: 999px;
-    width: 20px; height: 20px; display: inline-flex;
+    background: #17553B; color: #FFFFFF; border-radius: 999px;
+    width: 21px; height: 21px; display: inline-flex;
     align-items: center; justify-content: center;
   }
   .chip {
-    font-size: 9.5px; line-height: 1.2;
-    border-radius: 5px; padding: 2px 4px; margin-bottom: 2px;
+    font-size: 9px; line-height: 1.25;
+    border-radius: 5px; padding: 2px 5px; margin-bottom: 2px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    color: #04130B; font-weight: 700;
+    color: #FFFFFF; font-weight: 600;
   }
-  .mais { font-size: 9px; color: #A7F3D0; margin-top: 1px; }
+  .mais { font-size: 9px; color: #5E7A6B; margin-top: 1px; }
   .legenda {
     display: flex; flex-wrap: wrap; gap: 14px;
-    margin-top: 12px; font-size: 11px; color: #A7F3D0;
+    margin-top: 13px; font-size: 11px; color: #5E7A6B;
   }
   .legenda span { display: inline-flex; align-items: center; gap: 5px; }
-  .bolinha { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .bolinha { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
   .detalhe {
-    margin-top: 14px; border-top: 1px solid #1F3A2B; padding-top: 12px;
+    margin-top: 14px; border-top: 1px solid #E7F0E9; padding-top: 13px;
   }
-  .detalhe h4 { margin: 0 0 8px 0; font-size: 14px; color: #ECFDF5; }
-  .detalhe .vazio { color: #6EE7B7; font-size: 13px; }
+  .detalhe h4 {
+    margin: 0 0 8px 0; font-size: 13px; color: #12362A;
+    font-family: "Sora", "Inter", sans-serif; font-weight: 600;
+  }
+  .detalhe .vazio { color: #66816F; font-size: 12.5px; }
   .item {
     display: flex; gap: 10px; align-items: flex-start;
-    background: #0F1B14; border: 1px solid #1F3A2B;
-    border-radius: 9px; padding: 8px 10px; margin-bottom: 6px;
+    background: #F8FCF9; border: 1px solid #E7F0E9;
+    border-radius: 10px; padding: 9px 11px; margin-bottom: 6px;
   }
   .item .barra { width: 4px; align-self: stretch; border-radius: 4px; flex: 0 0 4px; }
   .item .txt { min-width: 0; }
-  .item .t { font-size: 13px; font-weight: 700; word-break: break-word; }
-  .item .s { font-size: 11px; color: #A7F3D0; margin-top: 2px; word-break: break-word; }
+  .item .t { font-size: 12.5px; font-weight: 600; color: #173B2C; word-break: break-word; }
+  .item .s { font-size: 11px; color: #66816F; margin-top: 2px; word-break: break-word; }
 </style>
 </head>
 <body>
@@ -184,7 +194,7 @@ _HTML = """
     if (!lista.length) {
       const vazio = document.createElement("div");
       vazio.className = "vazio";
-      vazio.textContent = "Nenhum prazo ou lançamento neste dia. 🌿";
+      vazio.textContent = "Nenhum prazo ou lançamento neste dia.";
       elDetalhe.appendChild(vazio);
       return;
     }
@@ -343,7 +353,7 @@ def _montar_eventos(
 def render_calendario(
     df_demandas: pd.DataFrame | None,
     df_fin: pd.DataFrame | None,
-    altura: int = 700,
+    altura: int = 800,
 ) -> None:
     """Desenha o calendário interativo dentro do Streamlit."""
     eventos = _montar_eventos(df_demandas, df_fin)

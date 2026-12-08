@@ -2,7 +2,7 @@ import hashlib
 import html as html_lib
 import os
 import re
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import plotly.express as px
@@ -10,6 +10,8 @@ import plotly.graph_objects as go
 import streamlit as st
 from supabase import Client, create_client
 
+import ui
+from banco_horas import formatar_horas, render_banco_horas
 from calendario import render_calendario
 from comum import (
     LIMITE_DIAS_ALERTA,
@@ -17,105 +19,23 @@ from comum import (
     calcular_resumo,
     formatar_data,
     formatar_moeda,
+    normalizar,
     para_data,
 )
 from liv import render_liv
 
 st.set_page_config(
-    page_title="Sustenta UFU | Gestão & Impacto", page_icon="🌱", layout="wide"
+    page_title="Sustenta | Gestão & Impacto",
+    page_icon=ui.logo_path(),
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
+
+ui.aplicar_estilo()
 
 # Senha única usada por toda a diretoria. Para trocar, atualize também o
 # hash dentro da função cadastrar_usuario em supabase/schema.sql.
 SENHA_MESTRA_PADRAO = "Sustenta2026!"
-
-st.markdown(
-    """
-<style>
-    div[data-testid="stMetric"] {
-        background-color: #132119;
-        border: 1px solid #1F3A2B;
-        padding: 18px;
-        border-radius: 14px;
-    }
-    div[data-testid="stForm"] {
-        background-color: #132119;
-        border: 1px solid #1F3A2B;
-        border-radius: 14px;
-        padding: 20px;
-    }
-    div[data-testid="stVerticalBlockBorderWrapper"] {
-        border-color: #1F3A2B;
-    }
-    .card-item {
-        background-color: #132119;
-        border-left: 5px solid #10B981;
-        padding: 15px;
-        border-radius: 10px;
-        margin-bottom: 12px;
-        border: 1px solid #1F3A2B;
-    }
-    .badge {
-        background-color: #064E3B;
-        color: #6EE7B7;
-        padding: 3px 10px;
-        border-radius: 12px;
-        font-size: 12px;
-        font-weight: bold;
-    }
-    .badge-atraso { background-color: #7F1D1D; color: #FECACA; }
-    .badge-hoje { background-color: #78350F; color: #FDE68A; }
-    .badge-ok { background-color: #064E3B; color: #6EE7B7; }
-
-    .alerta {
-        border-radius: 12px;
-        padding: 14px 16px;
-        margin-bottom: 10px;
-        border: 1px solid #1F3A2B;
-        background: #132119;
-        border-left-width: 5px;
-    }
-    .alerta h4 { margin: 0 0 6px 0; font-size: 16px; }
-    .alerta p { margin: 0; color: #A7F3D0; font-size: 13px; }
-    .alerta .tag {
-        display: inline-block;
-        font-size: 10px;
-        font-weight: 800;
-        letter-spacing: .5px;
-        text-transform: uppercase;
-        padding: 2px 8px;
-        border-radius: 999px;
-        margin-bottom: 7px;
-    }
-    .alerta-alta { border-left-color: #EF4444; }
-    .alerta-alta .tag { background: #7F1D1D; color: #FECACA; }
-    .alerta-media { border-left-color: #F59E0B; }
-    .alerta-media .tag { background: #78350F; color: #FDE68A; }
-    .alerta-baixa { border-left-color: #38BDF8; }
-    .alerta-baixa .tag { background: #0C4A6E; color: #BAE6FD; }
-    .alerta-sucesso { border-left-color: #10B981; }
-    .alerta-sucesso .tag { background: #064E3B; color: #6EE7B7; }
-    .alerta-vazio {
-        background: #0F2A1D;
-        border: 1px solid #10B98155;
-        border-radius: 12px;
-        padding: 18px;
-        color: #A7F3D0;
-    }
-    .liv-status {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 12px;
-        color: #6EE7B7;
-        background: #064E3B;
-        border-radius: 999px;
-        padding: 4px 10px;
-    }
-</style>
-""",
-    unsafe_allow_html=True,
-)
 
 
 def get_secret(nome: str) -> str:
@@ -149,6 +69,7 @@ def entrar(email: str, nome: str, admin: bool = False, senha_hash: str = "") -> 
     st.session_state.usuario_admin = bool(admin)
     st.session_state.usuario_hash = senha_hash
     st.session_state.pop("liv_historico", None)
+    st.session_state.pop("pagina_atual", None)
     st.rerun()
 
 
@@ -162,6 +83,9 @@ if "usuario_hash" not in st.session_state:
     st.session_state.usuario_hash = ""
 
 
+# ---------------------------------------------------------------------------
+# Autenticação
+# ---------------------------------------------------------------------------
 def tela_autenticacao():
     # Valores preparados por uma ação anterior (antes dos widgets existirem).
     if "pending_login_email" in st.session_state:
@@ -172,13 +96,14 @@ def tela_autenticacao():
             st.session_state.get("auth_version", 0) + 1
         )
 
-    _, col2, _ = st.columns([1, 1.4, 1])
-    with col2:
-        st.markdown("## 🌱 Sustenta — Empresa Júnior UFU")
-        st.caption(
-            "Cada pessoa usa o **próprio e-mail** com a **senha mestre da diretoria**. "
-            "Primeiro acesso? Crie seu cadastro na aba ao lado."
-        )
+    esquerda, direita = st.columns([1.02, 1], gap="large")
+
+    with esquerda:
+        ui.login_brand()
+
+    with direita:
+        st.markdown('<div style="height: 1.5rem"></div>', unsafe_allow_html=True)
+        ui.auth_intro()
 
         if st.session_state.get("flash_auth"):
             st.success(st.session_state.pop("flash_auth"))
@@ -197,10 +122,22 @@ def tela_autenticacao():
                     "E-mail",
                     key="login_email",
                     placeholder="seu.email@ufu.br",
+                    icon=":material/mail:",
                 )
-                senha = st.text_input("Senha", type="password", key="login_senha")
+                senha = st.text_input(
+                    "Senha",
+                    type="password",
+                    key="login_senha",
+                    placeholder="Senha da diretoria",
+                    icon=":material/lock:",
+                )
 
-                if st.form_submit_button("Entrar", use_container_width=True):
+                if st.form_submit_button(
+                    "Entrar no painel",
+                    width="stretch",
+                    type="primary",
+                    icon=":material/arrow_forward:",
+                ):
                     email_limpo = email.strip().lower()
 
                     if not email_valido(email_limpo):
@@ -259,21 +196,42 @@ def tela_autenticacao():
                                 "e tente novamente."
                             )
 
-        with aba_cadastro:
             st.markdown(
-                "Crie seu acesso individual. O cadastro fica **pendente** até "
-                "a aprovação de um administrador."
+                '<div class="auth-note"><b>Primeiro acesso?</b> Crie seu cadastro '
+                "na aba ao lado. A liberação é feita por um administrador da "
+                "diretoria.</div>",
+                unsafe_allow_html=True,
+            )
+
+        with aba_cadastro:
+            st.caption(
+                "Crie seu acesso individual. O cadastro fica pendente até a "
+                "aprovação de um administrador."
             )
             with st.form("form_cadastro", clear_on_submit=True):
-                nome = st.text_input("Nome completo *", placeholder="Seu nome")
+                nome = st.text_input(
+                    "Nome completo *",
+                    placeholder="Seu nome",
+                    icon=":material/person:",
+                )
                 email_novo = st.text_input(
-                    "E-mail individual *", placeholder="seu.email@ufu.br"
+                    "E-mail individual *",
+                    placeholder="seu.email@ufu.br",
+                    icon=":material/mail:",
                 )
                 senha_mestre = st.text_input(
-                    "Senha mestre *", type="password"
+                    "Senha mestre *",
+                    type="password",
+                    placeholder="Senha da diretoria",
+                    icon=":material/lock:",
                 )
 
-                if st.form_submit_button("Criar cadastro", use_container_width=True):
+                if st.form_submit_button(
+                    "Criar cadastro",
+                    width="stretch",
+                    type="primary",
+                    icon=":material/person_add:",
+                ):
                     nome_limpo = nome.strip()
                     email_novo_limpo = email_novo.strip().lower()
 
@@ -292,7 +250,7 @@ def tela_autenticacao():
                                 {
                                     "p_nome": nome_limpo,
                                     "p_email": email_novo_limpo,
-                                    "p_senha_hash": hash_senha(senha_mestre),
+                                    "p_senha_hash": hash_senha(master_senha),
                                 },
                             ).execute()
                             st.session_state.flash_auth = (
@@ -328,6 +286,19 @@ def tela_autenticacao():
                                 st.error(f"Não foi possível concluir o cadastro: {exc}")
 
 
+# ---------------------------------------------------------------------------
+# Dados
+# ---------------------------------------------------------------------------
+def _periodo_mes_atual() -> tuple[date, date]:
+    hoje = date.today()
+    inicio = hoje.replace(day=1)
+    if hoje.month == 12:
+        proximo = date(hoje.year + 1, 1, 1)
+    else:
+        proximo = date(hoje.year, hoje.month + 1, 1)
+    return inicio, proximo - timedelta(days=1)
+
+
 def carregar_dados():
     erro = ""
     try:
@@ -345,9 +316,36 @@ def carregar_dados():
         demandas_data, fin_data = [], []
         erro = str(exc)
 
+    erro_horas = ""
+    inicio_horas, fim_horas = _periodo_mes_atual()
+    try:
+        horas_data = (
+            supabase.table("banco_horas")
+            .select("*")
+            .gte("data", inicio_horas.isoformat())
+            .lte("data", fim_horas.isoformat())
+            .order("data")
+            .execute()
+            .data
+        )
+    except Exception as exc:
+        horas_data = []
+        mensagem = str(exc)
+        if not (
+            "banco_horas" in mensagem
+            and (
+                "schema cache" in mensagem
+                or "PGRST205" in mensagem
+                or "column" in mensagem
+                or "does not exist" in mensagem
+            )
+        ):
+            erro_horas = mensagem
+
     df_demandas = pd.DataFrame(demandas_data) if demandas_data else pd.DataFrame()
     df_fin = pd.DataFrame(fin_data) if fin_data else pd.DataFrame()
-    return df_demandas, df_fin, erro
+    df_horas = pd.DataFrame(horas_data) if horas_data else pd.DataFrame()
+    return df_demandas, df_fin, df_horas, erro, erro_horas
 
 
 def _status_prazo(item: dict) -> tuple[str, str]:
@@ -362,27 +360,111 @@ def _status_prazo(item: dict) -> tuple[str, str]:
         return "Vence hoje", "badge-hoje"
     if dias <= LIMITE_DIAS_ALERTA:
         return f"Vence em {dias}d", "badge-hoje"
-    return f"em {dias}d", "badge"
+    return f"Em {dias}d", "badge"
 
 
 def _card_alerta(alerta: dict) -> str:
+    icone = ui.icon(alerta.get("icone", "leaf"), 11)
     return f"""
     <div class="alerta alerta-{alerta['severidade']}">
-        <span class="tag">{alerta['icone']} {html_lib.escape(alerta['tipo'])}</span>
+        <span class="tag">{icone} {html_lib.escape(alerta['tipo'])}</span>
         <h4>{html_lib.escape(alerta['titulo'])}</h4>
         <p>{html_lib.escape(alerta['mensagem'])}</p>
     </div>"""
 
 
-def render_equipe():
-    st.title("👥 Equipe & Aprovações")
-    st.caption(
-        "Novos cadastros entram como pendentes. Aprove apenas pessoas da equipe "
-        "Sustenta. A aprovação libera o acesso ao dashboard."
+def _card_demanda(
+    row: pd.Series, status_texto: str, classe_prazo: str, horas: float = 0.0
+) -> str:
+    categoria = str(row.get("categoria", ""))
+    classe_categoria = {
+        "Pendente": "badge-hoje",
+        "Concluída": "badge-ok",
+        "Ideia/Parceria": "badge-info",
+    }.get(categoria, "badge")
+    descricao = str(row.get("descricao", "") or "").strip()
+    responsavel = html_lib.escape(str(row.get("responsavel", "")))
+    prazo = para_data(row.get("prazo"))
+    horas_html = (
+        f'<span>{ui.icon("timer", 13)} {formatar_horas(horas)} neste mês</span>'
+        if horas > 0
+        else ""
     )
+    return f"""
+    <div class="card-item">
+        <span class="badge {classe_categoria}">{html_lib.escape(categoria)}</span>
+        <span class="badge {classe_prazo}">{html_lib.escape(status_texto)}</span>
+        <h4>{html_lib.escape(str(row.get('titulo', '')))}</h4>
+        {f'<p>{html_lib.escape(descricao)}</p>' if descricao else ''}
+        <div class="card-meta">
+            <span>{ui.icon("user", 13)} {responsavel}</span>
+            <span>{ui.icon("calendar", 13)} Prazo: {formatar_data(prazo)}</span>
+            {horas_html}
+        </div>
+    </div>"""
 
+
+def _horas_por_demanda(
+    df_horas: pd.DataFrame, df_demandas: pd.DataFrame
+) -> dict[int, float]:
+    """Soma as horas de cada demanda, ligando por id e por nome do projeto."""
+    if not isinstance(df_horas, pd.DataFrame) or df_horas.empty:
+        return {}
+    if "horas" not in df_horas.columns:
+        return {}
+
+    mapa: dict[int, float] = {}
+    base = df_horas.copy()
+    base["horas"] = pd.to_numeric(base["horas"], errors="coerce").fillna(0.0)
+
+    if "demanda_id" in base.columns:
+        for valor, grupo in base.dropna(subset=["demanda_id"]).groupby("demanda_id"):
+            try:
+                identificador = int(valor)
+            except (TypeError, ValueError):
+                continue
+            mapa[identificador] = mapa.get(identificador, 0.0) + float(
+                grupo["horas"].sum()
+            )
+        sem_id = base[base["demanda_id"].isna()]
+    else:
+        sem_id = base
+
+    if (
+        not sem_id.empty
+        and isinstance(df_demandas, pd.DataFrame)
+        and not df_demandas.empty
+        and "titulo" in df_demandas.columns
+    ):
+        titulos: dict[str, int] = {}
+        for _, demanda in df_demandas.iterrows():
+            try:
+                identificador = int(demanda["id"])
+            except (TypeError, ValueError):
+                continue
+            titulos[normalizar(str(demanda.get("titulo") or ""))] = identificador
+        if "projeto" in sem_id.columns:
+            for _, linha in sem_id.iterrows():
+                identificador = titulos.get(normalizar(linha.get("projeto")))
+                if identificador is not None:
+                    mapa[identificador] = mapa.get(identificador, 0.0) + float(
+                        linha.get("horas") or 0
+                    )
+    return mapa
+
+
+# ---------------------------------------------------------------------------
+# Equipe
+# ---------------------------------------------------------------------------
+def render_equipe():
     token = (get_secret("ADMIN_TOKEN") or "").strip()
     if not token:
+        ui.hero(
+            "Equipe & aprovações",
+            "Gerencie acessos e mantenha a equipe atualizada.",
+            eyebrow="Pessoas",
+            icone="users",
+        )
         st.error(
             "O token de administrador não está configurado. Defina a variável "
             "`ADMIN_TOKEN` no Render (ou no secrets.toml local)."
@@ -393,37 +475,78 @@ def render_equipe():
         resposta = supabase.rpc("listar_usuarios", {"p_token": token}).execute()
         usuarios = resposta.data or []
     except Exception as exc:
+        ui.hero(
+            "Equipe & aprovações",
+            "Gerencie acessos e mantenha a equipe atualizada.",
+            eyebrow="Pessoas",
+            icone="users",
+        )
         st.error(f"Não foi possível carregar a equipe: {exc}")
         return
 
     pendentes = [u for u in usuarios if not u.get("aprovado")]
     aprovados = [u for u in usuarios if u.get("aprovado")]
+    administradores = sum(1 for u in usuarios if u.get("admin"))
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("⏳ Aguardando aprovação", len(pendentes))
-    c2.metric("✅ Equipe aprovada", len(aprovados))
-    c3.metric(
-        "👑 Administradores",
-        sum(1 for u in usuarios if u.get("admin")),
+    ui.hero(
+        "Equipe & aprovações",
+        "Aprove novos cadastros e acompanhe quem já tem acesso ao painel.",
+        eyebrow="Pessoas",
+        icone="users",
+        chips=[
+            ("clock", f"{len(pendentes)} aguardando aprovação"),
+            ("check", f"{len(aprovados)} com acesso"),
+            ("shield", f"{administradores} administrador(es)"),
+        ],
     )
 
-    st.markdown("### ⏳ Cadastros pendentes")
+    c1, c2, c3 = st.columns(3)
+    c1.metric(
+        "Aguardando aprovação",
+        len(pendentes),
+        icon=":material/pending_actions:",
+        border=True,
+    )
+    c2.metric(
+        "Equipe aprovada",
+        len(aprovados),
+        icon=":material/verified_user:",
+        border=True,
+    )
+    c3.metric(
+        "Administradores",
+        administradores,
+        icon=":material/admin_panel_settings:",
+        border=True,
+    )
+
+    ui.secao(
+        "Cadastros pendentes",
+        "Aprove apenas pessoas da equipe Sustenta.",
+        "clock",
+    )
     if not pendentes:
-        st.success("Nenhum cadastro pendente no momento. 🌿")
+        ui.vazio(
+            "Nenhum cadastro pendente",
+            "Quando alguém criar um acesso, ele aparece aqui para aprovação.",
+            "check_circle",
+        )
     else:
         for usuario in pendentes:
             with st.container(border=True):
-                info, aprovar, recusar = st.columns([4, 1, 1])
+                info, aprovar, recusar = st.columns([4, 1.2, 1.2])
                 with info:
                     st.markdown(
                         f"**{html_lib.escape(usuario['nome'])}**  \n"
-                        f"✉️ {html_lib.escape(usuario['email'])}  \n"
-                        f"📅 Solicitado em {formatar_data(usuario.get('criado_em'))}"
+                        f"{html_lib.escape(usuario['email'])}  \n"
+                        f"Solicitado em {formatar_data(usuario.get('criado_em'))}"
                     )
                 if aprovar.button(
-                    "✔ Aprovar",
+                    "Aprovar",
                     key=f"aprovar_{usuario['id']}",
-                    use_container_width=True,
+                    width="stretch",
+                    type="primary",
+                    icon=":material/check:",
                 ):
                     try:
                         supabase.rpc(
@@ -434,9 +557,10 @@ def render_equipe():
                     except Exception as exc:
                         st.error(f"Erro ao aprovar: {exc}")
                 if recusar.button(
-                    "🗑️ Recusar",
+                    "Recusar",
                     key=f"recusar_{usuario['id']}",
-                    use_container_width=True,
+                    width="stretch",
+                    icon=":material/delete:",
                 ):
                     try:
                         supabase.rpc(
@@ -447,376 +571,684 @@ def render_equipe():
                     except Exception as exc:
                         st.error(f"Erro ao recusar: {exc}")
 
-    st.markdown("### ✅ Equipe com acesso")
+    ui.secao(
+        "Equipe com acesso",
+        "Pessoas aprovadas que já podem entrar no painel.",
+        "users",
+    )
     if not aprovados:
-        st.caption("Nenhum usuário aprovado ainda.")
+        ui.vazio(
+            "Nenhum usuário aprovado ainda",
+            "As aprovações feitas acima aparecem nesta lista.",
+            "users",
+        )
     else:
         for usuario in aprovados:
-            papel = "👑 Administrador" if usuario.get("admin") else "🌱 Equipe"
-            classe = "badge-atraso" if usuario.get("admin") else "badge"
+            admin = bool(usuario.get("admin"))
+            papel = "Administrador" if admin else "Equipe"
+            badge = "badge-admin" if admin else "badge"
             st.markdown(
                 f"""
                 <div class="card-item">
-                    <span class="badge {classe}">{papel}</span>
-                    <h4 style="margin: 8px 0 4px 0;">{html_lib.escape(usuario['nome'])}</h4>
-                    <p style="margin: 0; color: #A7F3D0;">✉️ {html_lib.escape(usuario['email'])}</p>
+                    <span class="badge {badge}">{ui.icon("shield" if admin else "leaf", 11)} {papel}</span>
+                    <h4>{html_lib.escape(usuario['nome'])}</h4>
+                    <div class="card-meta">
+                        <span>{ui.icon("mail", 13)} {html_lib.escape(usuario['email'])}</span>
+                    </div>
                 </div>""",
                 unsafe_allow_html=True,
             )
 
 
-def dashboard_principal():
-    df_demandas, df_fin, erro_dados = carregar_dados()
-    resumo = calcular_resumo(df_demandas, df_fin)
-    alertas = calcular_alertas(resumo)
+# ---------------------------------------------------------------------------
+# Navegação
+# ---------------------------------------------------------------------------
+PAGINAS = [
+    ("Visão geral", "dashboard"),
+    ("Notificações", "notifications"),
+    ("Demandas pendentes", "pending_actions"),
+    ("Demandas concluídas", "task_alt"),
+    ("Ideias & parcerias", "handshake"),
+    ("Gestão financeira", "payments"),
+    ("Banco de horas", "schedule"),
+    ("Liv — Assistente", "smart_toy"),
+]
+PAGINA_EQUIPE = ("Equipe & aprovações", "group")
 
-    with st.sidebar:
-        st.markdown("## 🌿 Sustenta UFU")
-        st.caption(f"Olá, **{st.session_state.usuario_nome}**")
-        if st.session_state.get("usuario_email"):
-            st.caption(f"✉️ {st.session_state.usuario_email}")
-        if st.session_state.usuario_admin:
-            st.caption("👑 Administrador(a)")
-        st.divider()
 
-        opcoes_menu = [
-            "📊 Visão Geral & Metas",
-            "🔔 Notificações",
-            "⏳ Demandas Pendentes",
-            "✅ Demandas Concluídas",
-            "🤝 Ideias & Parcerias",
-            "💰 Gestão Financeira",
-            "🤖 Liv — Assistente",
-        ]
-        if st.session_state.usuario_admin:
-            opcoes_menu.append("👥 Equipe & Aprovações")
+def _slug(texto: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", texto.lower()).strip("_")
 
-        menu = st.radio(
-            "Navegação",
-            opcoes_menu,
-            key="menu_principal",
-        )
-        if alertas:
-            st.warning(
-                f"🔔 **{len(alertas)}** alerta(s) ativo(s). "
-                "Veja na aba **Notificações**."
-            )
-        st.divider()
-        if st.button("🔄 Atualizar dados", use_container_width=True):
-            st.rerun()
-        if st.button("🚪 Sair", use_container_width=True):
-            st.session_state.logado = False
-            st.session_state.usuario_nome = ""
-            st.session_state.usuario_email = ""
-            st.session_state.usuario_admin = False
-            st.session_state.usuario_hash = ""
-            st.session_state.pop("liv_historico", None)
+
+def _navegacao_sidebar(alertas: int) -> str:
+    pagina_atual = st.session_state.get("pagina_atual", "Visão geral")
+    if "pagina_atual" not in st.session_state:
+        st.session_state.pagina_atual = pagina_atual
+    opcoes = list(PAGINAS)
+    if st.session_state.usuario_admin:
+        opcoes.append(PAGINA_EQUIPE)
+    labels = [label for label, _ in opcoes]
+    if pagina_atual not in labels:
+        pagina_atual = "Visão geral"
+        st.session_state.pagina_atual = pagina_atual
+
+    st.markdown('<div class="side-label">Navegação</div>', unsafe_allow_html=True)
+    for label, icone in opcoes:
+        ativo = label == pagina_atual
+        if st.button(
+            label,
+            key=f"nav_{_slug(label)}",
+            icon=f":material/{icone}:",
+            width="stretch",
+            type="primary" if ativo else "secondary",
+        ):
+            st.session_state.pagina_atual = label
             st.rerun()
 
-    if erro_dados:
-        with st.sidebar.expander("⚠️ Falha ao carregar dados"):
-            st.caption(erro_dados)
+    ui.alerta_sidebar(alertas)
+    st.divider()
+    if st.button(
+        "Atualizar dados",
+        key="nav_atualizar",
+        icon=":material/refresh:",
+        width="stretch",
+    ):
+        st.rerun()
+    if st.button(
+        "Sair",
+        key="nav_sair",
+        icon=":material/logout:",
+        width="stretch",
+    ):
+        st.session_state.logado = False
+        st.session_state.usuario_nome = ""
+        st.session_state.usuario_email = ""
+        st.session_state.usuario_admin = False
+        st.session_state.usuario_hash = ""
+        st.session_state.pop("liv_historico", None)
+        st.session_state.pop("pagina_atual", None)
+        st.session_state.pop("menu_principal", None)
+        st.rerun()
 
-    if menu == "📊 Visão Geral & Metas":
-        st.title("Painel de Controle — Sustenta UFU")
-        st.caption(
-            f"Hoje é {formatar_data(resumo['hoje'])}. "
-            "Acompanhe metas, prazos e o impacto da empresa júnior."
+    return st.session_state.pagina_atual
+
+
+# ---------------------------------------------------------------------------
+# Páginas
+# ---------------------------------------------------------------------------
+def pagina_visao_geral(resumo: dict, df_demandas, df_fin):
+    ui.hero(
+        "Visão geral & metas",
+        f"Hoje é {formatar_data(resumo['hoje'])}. Acompanhe prazos, metas, "
+        "o caixa e a carga horária da equipe.",
+        eyebrow="Painel de gestão · Sustenta UFU",
+        com_logo=True,
+        chips=[
+            ("clock", f"{len(resumo['pendentes'])} pendentes"),
+            ("check", f"{len(resumo['concluidas'])} concluídas"),
+            ("timer", f"{formatar_horas(resumo.get('horas_total_mes', 0))} no mês"),
+            ("target", f"{resumo['percentual']:.0f}% da meta"),
+        ],
+    )
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric(
+        "Demandas pendentes",
+        len(resumo["pendentes"]),
+        icon=":material/pending_actions:",
+        border=True,
+    )
+    c2.metric(
+        "Demandas concluídas",
+        len(resumo["concluidas"]),
+        icon=":material/task_alt:",
+        border=True,
+    )
+    c3.metric(
+        "Ideias & parcerias",
+        len(resumo["parcerias"]),
+        icon=":material/handshake:",
+        border=True,
+    )
+    c4.metric(
+        "Caixa total",
+        formatar_moeda(resumo["total_caixa"]),
+        f"Média: {formatar_moeda(resumo['media'])}",
+        icon=":material/account_balance_wallet:",
+        border=True,
+    )
+
+    if resumo["atrasadas"]:
+        st.error(
+            f"**{len(resumo['atrasadas'])} demanda(s) atrasada(s).** "
+            f"Mais urgente: {resumo['atrasadas'][0]['titulo']} "
+            f"({formatar_data(resumo['atrasadas'][0]['prazo'])})."
+        )
+    elif resumo["vencendo"]:
+        st.warning(
+            f"**{len(resumo['vencendo'])} demanda(s) vencem em até "
+            f"{LIMITE_DIAS_ALERTA} dias.** Confira a aba Notificações."
+        )
+    if resumo["meta_atingida"]:
+        st.success(
+            f"**Meta atingida.** Caixa de {formatar_moeda(resumo['total_caixa'])} "
+            f"contra a meta de {formatar_moeda(resumo['meta'])}."
         )
 
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("⏳ Pendentes", len(resumo["pendentes"]))
-        c2.metric("✅ Concluídos", len(resumo["concluidas"]))
-        c3.metric("🤝 Ideias & Parcerias", len(resumo["parcerias"]))
-        c4.metric(
-            "💵 Caixa Total",
-            formatar_moeda(resumo["total_caixa"]),
-            f"Média: {formatar_moeda(resumo['media'])}",
-        )
+    ui.secao(
+        "Calendário de prazos",
+        "Clique em um dia para ver as demandas e os lançamentos do período.",
+        "calendar",
+    )
+    render_calendario(df_demandas, df_fin)
 
-        if resumo["atrasadas"]:
-            st.error(
-                f"🚨 **{len(resumo['atrasadas'])} demanda(s) atrasada(s).** "
-                f"Mais urgente: {resumo['atrasadas'][0]['titulo']} "
-                f"({formatar_data(resumo['atrasadas'][0]['prazo'])})."
+    ui.secao(
+        "Desempenho financeiro",
+        "Entradas registradas e progresso em relação à meta.",
+        "chart",
+    )
+    col_g1, col_g2 = st.columns([1.55, 1])
+
+    with col_g1:
+        if (
+            not df_fin.empty
+            and "descricao" in df_fin.columns
+            and "valor" in df_fin.columns
+        ):
+            fig_bar = px.bar(
+                df_fin,
+                x="descricao",
+                y="valor",
+                title="Entradas registradas",
+                color_discrete_sequence=["#2F8F63"],
             )
-        elif resumo["vencendo"]:
-            st.warning(
-                f"⏰ **{len(resumo['vencendo'])} demanda(s) vencem em até "
-                f"{LIMITE_DIAS_ALERTA} dias.** Confira a aba Notificações."
+            fig_bar.update_traces(marker_line_width=0)
+            fig_bar.add_hline(
+                y=resumo["media"],
+                line_dash="dash",
+                line_color="#8FD4AE",
+                annotation_text=f"Média: {formatar_moeda(resumo['media'])}",
+                annotation_font_color="#557064",
             )
-        if resumo["meta_atingida"]:
-            st.success(
-                f"🎉 **Meta atingida!** Caixa de {formatar_moeda(resumo['total_caixa'])} "
-                f"contra a meta de {formatar_moeda(resumo['meta'])}."
+            fig_bar.update_layout(
+                paper_bgcolor="#FFFFFF",
+                plot_bgcolor="#FFFFFF",
+                font=dict(family="Inter", color="#557064", size=12),
+                title=dict(
+                    text="Entradas registradas",
+                    font=dict(family="Sora", color="#0F2A21", size=15),
+                    x=0.02,
+                ),
+                margin=dict(l=20, r=20, t=55, b=20),
+                bargap=0.55,
+                height=360,
             )
-
-        st.markdown("### 📅 Calendário interativo de prazos")
-        st.caption(
-            "Clique em um dia para ver as demandas e lançamentos. "
-            "Use ‹ › para navegar entre os meses."
-        )
-        render_calendario(df_demandas, df_fin)
-
-        st.markdown("### 📈 Desempenho Financeiro & Progresso da Meta")
-        col_g1, col_g2 = st.columns([1.6, 1])
-
-        with col_g1:
-            if (
-                not df_fin.empty
-                and "descricao" in df_fin.columns
-                and "valor" in df_fin.columns
-            ):
-                fig_bar = px.bar(
-                    df_fin,
-                    x="descricao",
-                    y="valor",
-                    title="Entradas vs. Média dos Valores",
-                    color_discrete_sequence=["#10B981"],
-                )
-                fig_bar.add_hline(
-                    y=resumo["media"],
-                    line_dash="dash",
-                    line_color="#A7F3D0",
-                    annotation_text=f"Média: {formatar_moeda(resumo['media'])}",
-                )
-                fig_bar.update_layout(
-                    paper_bgcolor="#132119",
-                    plot_bgcolor="#132119",
-                    font_color="#ECFDF5",
-                )
-                st.plotly_chart(fig_bar, use_container_width=True)
-            else:
-                st.info("Adicione valores em 'Gestão Financeira' para ver o gráfico.")
-
-        with col_g2:
-            fig_gauge = go.Figure(
-                go.Indicator(
-                    mode="gauge+number",
-                    value=resumo["percentual"],
-                    number={"suffix": "%"},
-                    title={
-                        "text": f"Meta: {formatar_moeda(resumo['meta'])}",
-                        "font": {"size": 16},
-                    },
-                    gauge={
-                        "axis": {"range": [0, 100]},
-                        "bar": {"color": "#10B981"},
-                        "bgcolor": "#0B130E",
-                    },
-                )
+            fig_bar.update_xaxes(showgrid=False, title=None, tickfont=dict(color="#557064"))
+            fig_bar.update_yaxes(gridcolor="#EDF3EE", zeroline=False)
+            st.plotly_chart(
+                fig_bar,
+                width="stretch",
+                config={"displayModeBar": False},
             )
-            fig_gauge.update_layout(
-                paper_bgcolor="#132119", font_color="#ECFDF5", height=350
-            )
-            st.plotly_chart(fig_gauge, use_container_width=True)
-
-    elif menu == "🔔 Notificações":
-        st.title("🔔 Notificações")
-        st.caption(
-            "Avisos automáticos de prazos vencidos, entregas próximas e metas "
-            "atingidas. Os dados são recalculados a cada atualização."
-        )
-
-        m1, m2, m3 = st.columns(3)
-        m1.metric("🚨 Prazos vencidos", len(resumo["atrasadas"]))
-        m2.metric(
-            f"⏰ Vencendo em até {LIMITE_DIAS_ALERTA} dias", len(resumo["vencendo"])
-        )
-        m3.metric(
-            "🎯 Meta",
-            "Atingida" if resumo["meta_atingida"] else f"{resumo['percentual']:.0f}%",
-        )
-        if not resumo["meta_atingida"]:
-            m3.caption(f"Faltam {formatar_moeda(resumo['falta'])} para a meta.")
-
-        if alertas:
-            filtro = st.radio(
-                "Filtrar notificações",
-                ["Todas", "Prazos", "Metas"],
-                horizontal=True,
-            )
-            if filtro == "Prazos":
-                exibidos = [a for a in alertas if a["tipo"] == "Prazo"]
-            elif filtro == "Metas":
-                exibidos = [a for a in alertas if a["tipo"] == "Meta"]
-            else:
-                exibidos = alertas
-
-            st.markdown("")
-            for alerta in exibidos:
-                st.markdown(_card_alerta(alerta), unsafe_allow_html=True)
-
-            if not exibidos:
-                st.info("Nenhuma notificação neste filtro.")
         else:
+            ui.vazio(
+                "Ainda não há lançamentos",
+                "Registre valores em Gestão financeira para visualizar o gráfico.",
+                "chart",
+            )
+
+    with col_g2:
+        fig_gauge = go.Figure(
+            go.Indicator(
+                mode="gauge+number",
+                value=resumo["percentual"],
+                number={
+                    "suffix": "%",
+                    "font": {"family": "Sora", "color": "#0F2A21", "size": 40},
+                },
+                title={
+                    "text": f"Meta: {formatar_moeda(resumo['meta'])}",
+                    "font": {"family": "Inter", "size": 13, "color": "#557064"},
+                },
+                gauge={
+                    "axis": {
+                        "range": [0, 100],
+                        "tickcolor": "#A9C2B2",
+                        "tickfont": {"color": "#7B9486", "size": 10},
+                    },
+                    "bar": {"color": "#2F8F63", "thickness": 0.32},
+                    "bgcolor": "#EDF5EF",
+                    "borderwidth": 0,
+                    "steps": [
+                        {"range": [0, 50], "color": "#F3F9F4"},
+                        {"range": [50, 80], "color": "#EAF5EE"},
+                        {"range": [80, 100], "color": "#DFF0E5"},
+                    ],
+                    "threshold": {
+                        "line": {"color": "#17553B", "width": 2},
+                        "thickness": 0.8,
+                        "value": 100,
+                    },
+                },
+            )
+        )
+        fig_gauge.update_layout(
+            paper_bgcolor="#FFFFFF",
+            font=dict(family="Inter", color="#557064"),
+            height=360,
+            margin=dict(l=28, r=28, t=60, b=24),
+        )
+        st.plotly_chart(
+            fig_gauge,
+            width="stretch",
+            config={"displayModeBar": False},
+        )
+
+
+def pagina_notificacoes(resumo: dict, alertas: list[dict]):
+    ui.hero(
+        "Notificações",
+        "Avisos automáticos de prazos vencidos, entregas próximas e metas atingidas.",
+        eyebrow="Central de alertas",
+        icone="bell",
+        chips=[
+            ("alert", f"{len(resumo['atrasadas'])} atrasadas"),
+            ("clock", f"{len(resumo['vencendo'])} vencendo"),
+            ("target", "meta atingida" if resumo["meta_atingida"] else f"{resumo['percentual']:.0f}% da meta"),
+        ],
+    )
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric(
+        "Prazos vencidos",
+        len(resumo["atrasadas"]),
+        icon=":material/error:",
+        border=True,
+    )
+    m2.metric(
+        f"Vencendo em até {LIMITE_DIAS_ALERTA} dias",
+        len(resumo["vencendo"]),
+        icon=":material/schedule:",
+        border=True,
+    )
+    m3.metric(
+        "Meta",
+        "Atingida" if resumo["meta_atingida"] else f"{resumo['percentual']:.0f}%",
+        f"Faltam {formatar_moeda(resumo['falta'])}" if not resumo["meta_atingida"] else None,
+        icon=":material/flag:",
+        border=True,
+    )
+
+    if alertas:
+        filtro = st.segmented_control(
+            "Filtrar notificações",
+            ["Todas", "Prazos", "Metas"],
+            default="Todas",
+            label_visibility="collapsed",
+            key="filtro_alertas",
+        )
+        if filtro == "Prazos":
+            exibidos = [a for a in alertas if a["tipo"] == "Prazo"]
+        elif filtro == "Metas":
+            exibidos = [a for a in alertas if a["tipo"] == "Meta"]
+        else:
+            exibidos = alertas
+
+        st.markdown("")
+        for alerta in exibidos:
+            st.markdown(_card_alerta(alerta), unsafe_allow_html=True)
+
+        if not exibidos:
+            st.info("Nenhuma notificação neste filtro.")
+    else:
+        ui.vazio(
+            "Tudo em ordem",
+            "Nenhum prazo vencendo e a meta está em andamento. "
+            "Novos avisos aparecerão aqui automaticamente.",
+            "check_circle",
+        )
+
+    ui.secao(
+        "Próximos prazos",
+        "Demandas em aberto ordenadas pela data de entrega.",
+        "calendar",
+    )
+    if resumo["proximas"]:
+        for item in resumo["proximas"][:8]:
             st.markdown(
-                '<div class="alerta-vazio">🌿 <b>Tudo em ordem!</b><br>'
-                "Nenhum prazo vencendo e a meta ainda está em andamento. "
-                "Novos avisos aparecerão aqui automaticamente.</div>",
+                _card_alerta(
+                    {
+                        "tipo": item["categoria"],
+                        "severidade": "alta"
+                        if (item["dias"] or 0) < 0
+                        else "media"
+                        if (item["dias"] or 99) <= 3
+                        else "baixa",
+                        "icone": "clock",
+                        "titulo": item["titulo"] or "Demanda",
+                        "mensagem": (
+                            f"{formatar_data(item['prazo'])} · "
+                            f"{item['responsavel'] or 'sem responsável'}"
+                        ),
+                    }
+                ),
                 unsafe_allow_html=True,
             )
+    else:
+        st.caption("Nenhuma demanda em aberto com prazo cadastrado.")
 
-        st.divider()
-        st.markdown("#### ⏭️ Próximos prazos")
-        if resumo["proximas"]:
-            for item in resumo["proximas"][:8]:
-                st.markdown(
-                    _card_alerta(
+
+def pagina_demandas(menu: str, resumo: dict, df_demandas, df_horas):
+    mapa = {
+        "Demandas pendentes": ("Pendente", "clock", "Demandas em andamento e próximas entregas."),
+        "Demandas concluídas": ("Concluída", "check_circle", "Histórico de entregas finalizadas."),
+        "Ideias & parcerias": ("Ideia/Parceria", "users", "Prospecções e parcerias em avaliação."),
+    }
+    cat, icone, subtitulo = mapa[menu]
+
+    categorias = (
+        df_demandas["categoria"].tolist()
+        if not df_demandas.empty and "categoria" in df_demandas.columns
+        else []
+    )
+    horas_por_demanda = _horas_por_demanda(df_horas, df_demandas)
+    ids_categoria = []
+    if not df_demandas.empty and "categoria" in df_demandas.columns:
+        for _, demanda in df_demandas[df_demandas["categoria"] == cat].iterrows():
+            try:
+                ids_categoria.append(int(demanda["id"]))
+            except (TypeError, ValueError):
+                continue
+    horas_categoria = sum(horas_por_demanda.get(i, 0.0) for i in ids_categoria)
+
+    chips = [("chart", f"{categorias.count(cat)} registro(s)")]
+    if horas_categoria > 0:
+        chips.append(("timer", f"{formatar_horas(horas_categoria)} neste mês"))
+    ui.hero(
+        menu,
+        subtitulo,
+        eyebrow="Projetos & entregas",
+        icone=icone,
+        chips=chips,
+    )
+
+    ui.secao(
+        "Novo registro",
+        "Preencha os campos e salve para acompanhar o prazo no calendário.",
+        "plus",
+    )
+    with st.form(f"form_{cat}"):
+        col_a, col_b = st.columns([2, 1])
+        titulo = col_a.text_input(
+            "Título / empresa parceira *",
+            placeholder="Nome da demanda ou parceiro",
+        )
+        responsavel = col_b.text_input(
+            "Responsável *",
+            value=st.session_state.usuario_nome,
+        )
+        col_c, col_d = st.columns([2, 1])
+        descricao = col_c.text_input(
+            "Detalhes",
+            placeholder="Escopo, próximos passos ou observações",
+        )
+        prazo = col_d.date_input(
+            "Prazo *",
+            min_value=date(2025, 1, 1),
+            format="DD/MM/YYYY",
+        )
+
+        if st.form_submit_button(
+            "Salvar registro",
+            type="primary",
+            icon=":material/add:",
+        ):
+            if not titulo.strip() or not responsavel.strip():
+                st.error("Preencha o título e o responsável.")
+            else:
+                try:
+                    supabase.table("demandas").insert(
                         {
-                            "tipo": item["categoria"],
-                            "severidade": "alta"
-                            if (item["dias"] or 0) < 0
-                            else "media"
-                            if (item["dias"] or 99) <= 3
-                            else "baixa",
-                            "icone": "📌",
-                            "titulo": item["titulo"] or "Demanda",
-                            "mensagem": (
-                                f"{formatar_data(item['prazo'])} • "
-                                f"{item['responsavel'] or 'sem responsável'}"
-                            ),
+                            "categoria": cat,
+                            "titulo": titulo.strip(),
+                            "descricao": descricao.strip(),
+                            "responsavel": responsavel.strip(),
+                            "prazo": str(prazo),
                         }
-                    ),
-                    unsafe_allow_html=True,
-                )
-        else:
-            st.caption("Nenhuma demanda em aberto com prazo cadastrado.")
+                    ).execute()
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Erro ao salvar: {e}")
 
-    elif menu in [
-        "⏳ Demandas Pendentes",
-        "✅ Demandas Concluídas",
-        "🤝 Ideias & Parcerias",
-    ]:
-        mapa = {
-            "⏳ Demandas Pendentes": "Pendente",
-            "✅ Demandas Concluídas": "Concluída",
-            "🤝 Ideias & Parcerias": "Ideia/Parceria",
+    ui.secao(
+        "Registros",
+        "Acompanhe os itens e atualize o status quando necessário.",
+        icone,
+    )
+    if not df_demandas.empty and "categoria" in df_demandas.columns:
+        itens = df_demandas[df_demandas["categoria"] == cat]
+    else:
+        itens = pd.DataFrame()
+
+    if itens.empty:
+        ui.vazio(
+            "Nenhum registro por aqui",
+            "Use o formulário acima para cadastrar a primeira demanda.",
+            "leaf",
+        )
+        return
+
+    for _, row in itens.iterrows():
+        prazo_item = para_data(row.get("prazo"))
+        dias = (prazo_item - resumo["hoje"]).days if prazo_item else None
+        item = {
+            "categoria": cat,
+            "prazo": prazo_item,
+            "dias": dias,
         }
-        cat = mapa[menu]
-        st.title(menu)
+        texto_prazo, classe_prazo = _status_prazo(item)
 
-        with st.form(f"form_{cat}"):
-            col_a, col_b = st.columns([2, 1])
-            titulo = col_a.text_input("Título / Empresa Parceira *")
-            responsavel = col_b.text_input(
-                "Nome do Usuário *", value=st.session_state.usuario_nome
+        c_card, c_btn = st.columns([4, 1.15])
+        with c_card:
+            try:
+                identificador = int(row["id"])
+            except (TypeError, ValueError):
+                identificador = None
+            horas = horas_por_demanda.get(identificador, 0.0) if identificador else 0.0
+            st.markdown(
+                _card_demanda(row, texto_prazo, classe_prazo, horas),
+                unsafe_allow_html=True,
             )
-            col_c, col_d = st.columns([2, 1])
-            descricao = col_c.text_input("Detalhes")
-            prazo = col_d.date_input("Prazo *", min_value=date(2025, 1, 1))
+        with c_btn:
+            if cat != "Concluída":
+                if st.button(
+                    "Concluir",
+                    key=f"ok_{row['id']}",
+                    width="stretch",
+                    icon=":material/check_circle:",
+                ):
+                    supabase.table("demandas").update(
+                        {"categoria": "Concluída"}
+                    ).eq("id", row["id"]).execute()
+                    st.rerun()
+            if st.button(
+                "Excluir",
+                key=f"del_{row['id']}",
+                width="stretch",
+                icon=":material/delete:",
+            ):
+                supabase.table("demandas").delete().eq("id", row["id"]).execute()
+                st.rerun()
 
-            if st.form_submit_button("Salvar"):
-                if not titulo.strip() or not responsavel.strip():
-                    st.error("Preencha Título, Nome do Usuário e Prazo.")
-                else:
-                    try:
-                        supabase.table("demandas").insert(
-                            {
-                                "categoria": cat,
-                                "titulo": titulo.strip(),
-                                "descricao": descricao.strip(),
-                                "responsavel": responsavel.strip(),
-                                "prazo": str(prazo),
-                            }
-                        ).execute()
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Erro ao salvar: {e}")
 
-        if not df_demandas.empty and "categoria" in df_demandas.columns:
-            itens = df_demandas[df_demandas["categoria"] == cat]
-            for _, row in itens.iterrows():
-                prazo_item = para_data(row.get("prazo"))
-                dias = (prazo_item - resumo["hoje"]).days if prazo_item else None
-                item = {
-                    "categoria": cat,
-                    "prazo": prazo_item,
-                    "dias": dias,
-                }
-                texto_prazo, classe_prazo = _status_prazo(item)
+def pagina_financeiro(resumo: dict, df_fin):
+    ui.hero(
+        "Gestão financeira",
+        "Registre entradas, acompanhe o caixa e mantenha a meta mensal visível.",
+        eyebrow="Financeiro",
+        icone="wallet",
+        chips=[
+            ("wallet", f"Caixa: {formatar_moeda(resumo['total_caixa'])}"),
+            ("target", f"Meta: {formatar_moeda(resumo['meta'])}"),
+        ],
+    )
 
-                c_card, c_btn = st.columns([4, 1.2])
-                with c_card:
-                    st.markdown(
-                        f"""
-                    <div class="card-item">
-                        <span class="badge">{html_lib.escape(str(row.get('categoria', '')))}</span>
-                        <span class="badge {classe_prazo}">{html_lib.escape(texto_prazo)}</span>
-                        <h4 style="margin: 8px 0 4px 0;">{html_lib.escape(str(row.get('titulo', '')))}</h4>
-                        <p style="margin: 0 0 8px 0; color: #A7F3D0;">{html_lib.escape(str(row.get('descricao', '') or ''))}</p>
-                        <small style="color: #6EE7B7;">👤 <b>{html_lib.escape(str(row.get('responsavel', '')))}</b> | 📅 Prazo: <b>{formatar_data(prazo_item)}</b></small>
-                    </div>""",
-                        unsafe_allow_html=True,
-                    )
-                with c_btn:
-                    if cat != "Concluída" and st.button(
-                        "✔ Concluir", key=f"ok_{row['id']}"
-                    ):
-                        supabase.table("demandas").update(
-                            {"categoria": "Concluída"}
-                        ).eq("id", row["id"]).execute()
-                        st.rerun()
-                    if st.button("🗑️ Excluir", key=f"del_{row['id']}"):
-                        supabase.table("demandas").delete().eq(
-                            "id", row["id"]
-                        ).execute()
-                        st.rerun()
+    m1, m2, m3 = st.columns(3)
+    m1.metric(
+        "Caixa total",
+        formatar_moeda(resumo["total_caixa"]),
+        icon=":material/account_balance_wallet:",
+        border=True,
+    )
+    m2.metric(
+        "Meta do período",
+        formatar_moeda(resumo["meta"]),
+        icon=":material/flag:",
+        border=True,
+    )
+    m3.metric(
+        "Progresso da meta",
+        f"{resumo['percentual']:.0f}%",
+        f"Faltam {formatar_moeda(resumo['falta'])}"
+        if not resumo["meta_atingida"]
+        else "Meta atingida",
+        icon=":material/trending_up:",
+        border=True,
+    )
 
-    elif menu == "💰 Gestão Financeira":
-        st.title("💰 Metas e Lançamentos Financeiros")
-        with st.form("form_fin"):
-            c1, c2, c3 = st.columns(3)
-            desc = c1.text_input("Origem / Projeto *")
-            val = c2.number_input("Valor (R$) *", min_value=0.0, step=100.0)
-            meta = c3.number_input(
-                "Meta Mensal (R$) *", min_value=1.0, value=5000.0, step=500.0
+    ui.secao(
+        "Novo lançamento",
+        "Registre a origem do valor e a meta do período.",
+        "plus",
+    )
+    with st.form("form_fin"):
+        c1, c2, c3 = st.columns(3)
+        desc = c1.text_input(
+            "Origem / projeto *",
+            placeholder="Ex.: projeto de licenciamento",
+        )
+        val = c2.number_input("Valor (R$) *", min_value=0.0, step=100.0)
+        meta = c3.number_input(
+            "Meta mensal (R$) *", min_value=1.0, value=5000.0, step=500.0
+        )
+        if st.form_submit_button(
+            "Registrar entrada",
+            type="primary",
+            icon=":material/add:",
+        ):
+            if not desc.strip() or val <= 0:
+                st.error("Preencha a descrição e um valor maior que zero.")
+            else:
+                try:
+                    supabase.table("financeiro").insert(
+                        {
+                            "descricao": desc.strip(),
+                            "valor": val,
+                            "meta_mensal": meta,
+                        }
+                    ).execute()
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Erro ao registrar: {e}")
+
+    ui.secao(
+        "Histórico de lançamentos",
+        "Entradas registradas no painel.",
+        "coins",
+    )
+    if df_fin.empty:
+        ui.vazio(
+            "Nenhum lançamento ainda",
+            "Use o formulário acima para registrar a primeira entrada.",
+            "wallet",
+        )
+        return
+
+    for _, row in df_fin.iterrows():
+        c_card, c_btn = st.columns([4, 1.15])
+        with c_card:
+            st.markdown(
+                f"""
+                <div class="card-item">
+                    <span class="badge">{ui.icon("calendar", 11)} {formatar_data(row.get('data_registro'))}</span>
+                    <h4>{html_lib.escape(str(row.get('descricao', '')))}</h4>
+                    <div class="card-meta">
+                        <span>{ui.icon("wallet", 13)} Valor: <b>{formatar_moeda(row.get('valor', 0))}</b></span>
+                        <span>{ui.icon("target", 13)} Meta do período: <b>{formatar_moeda(row.get('meta_mensal', 0))}</b></span>
+                    </div>
+                </div>""",
+                unsafe_allow_html=True,
             )
-            if st.form_submit_button("Registrar"):
-                if not desc.strip() or val <= 0:
-                    st.error("Preencha a descrição e um valor maior que zero.")
-                else:
-                    try:
-                        supabase.table("financeiro").insert(
-                            {
-                                "descricao": desc.strip(),
-                                "valor": val,
-                                "meta_mensal": meta,
-                            }
-                        ).execute()
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Erro ao registrar: {e}")
+        with c_btn:
+            if st.button(
+                "Excluir",
+                key=f"del_fin_{row['id']}",
+                width="stretch",
+                icon=":material/delete:",
+            ):
+                supabase.table("financeiro").delete().eq(
+                    "id", row["id"]
+                ).execute()
+                st.rerun()
 
-        if not df_fin.empty:
-            st.markdown("### 📋 Histórico de Lançamentos")
-            for _, row in df_fin.iterrows():
-                c_card, c_btn = st.columns([4, 1.2])
-                with c_card:
-                    st.markdown(
-                        f"""
-                    <div class="card-item">
-                        <span class="badge">📅 {formatar_data(row.get('data_registro'))}</span>
-                        <h4 style="margin: 8px 0 4px 0;">{html_lib.escape(str(row.get('descricao', '')))}</h4>
-                        <p style="margin: 0; color: #A7F3D0;">
-                            💵 Valor: <b>{formatar_moeda(row.get('valor', 0))}</b> |
-                            🎯 Meta do Período: <b>{formatar_moeda(row.get('meta_mensal', 0))}</b>
-                        </p>
-                    </div>""",
-                        unsafe_allow_html=True,
-                    )
-                with c_btn:
-                    st.write("")
-                    if st.button("🗑️ Excluir", key=f"del_fin_{row['id']}"):
-                        supabase.table("financeiro").delete().eq(
-                            "id", row["id"]
-                        ).execute()
-                        st.rerun()
 
-    elif menu == "🤖 Liv — Assistente":
+# ---------------------------------------------------------------------------
+# Dashboard
+# ---------------------------------------------------------------------------
+def dashboard_principal():
+    df_demandas, df_fin, df_horas, erro_dados, erro_horas = carregar_dados()
+    resumo = calcular_resumo(df_demandas, df_fin, df_horas)
+    alertas = calcular_alertas(resumo)
+    pagina = st.session_state.get("pagina_atual", "Visão geral")
+
+    with st.sidebar:
+        st.logo(
+            ui.logo_path(),
+            size="large",
+            link="https://sustentaconsultoria.com",
+            icon_image=ui.liv_path(),
+        )
+        st.markdown(
+            """
+            <div class="side-brand">
+              <strong>Sustenta</strong>
+              <span>Painel de gestão</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        ui.usuario_sidebar(
+            st.session_state.usuario_nome,
+            st.session_state.usuario_email,
+            st.session_state.usuario_admin,
+        )
+        pagina = _navegacao_sidebar(len(alertas))
+
+        if erro_dados:
+            with st.expander("Falha ao carregar dados", icon=":material/error:"):
+                st.caption(erro_dados)
+        if erro_horas:
+            with st.expander("Falha no banco de horas", icon=":material/error:"):
+                st.caption(erro_horas)
+
+    if pagina == "Visão geral":
+        pagina_visao_geral(resumo, df_demandas, df_fin)
+    elif pagina == "Notificações":
+        pagina_notificacoes(resumo, alertas)
+    elif pagina in ("Demandas pendentes", "Demandas concluídas", "Ideias & parcerias"):
+        pagina_demandas(pagina, resumo, df_demandas, df_horas)
+    elif pagina == "Gestão financeira":
+        pagina_financeiro(resumo, df_fin)
+    elif pagina == "Banco de horas":
+        render_banco_horas(
+            supabase,
+            df_demandas,
+            st.session_state.usuario_nome,
+            st.session_state.usuario_admin,
+        )
+    elif pagina == "Liv — Assistente":
         render_liv(resumo, st.session_state.usuario_nome)
-
-    elif menu == "👥 Equipe & Aprovações" and st.session_state.usuario_admin:
+    elif pagina == "Equipe & aprovações" and st.session_state.usuario_admin:
         render_equipe()
 
 

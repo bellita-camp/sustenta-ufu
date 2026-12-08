@@ -6,12 +6,15 @@ Dashboard em **Streamlit** para a empresa júnior Sustenta UFU, com dados no
 ## Funcionalidades
 
 - Cadastro individual com **aprovação de administrador** + login com e-mail e senha
+- Interface na identidade da Sustenta (verde escuro, verde claro e branco), com ícones vetoriais
 - Visão geral com totais, média financeira e meta mensal
 - **Calendário interativo** de prazos na aba inicial
 - **Notificações** de prazos vencidos/próximos e de meta atingida
-- **Liv**, assistente virtual que responde perguntas sobre metas e demandas
+- **Liv**, assistente virtual com avatar próprio, que responde sobre metas, prazos, demandas, equipe e horas
 - Demandas pendentes, concluídas e ideias/parcerias (CRUD)
 - Lançamentos financeiros e histórico (CRUD)
+- **Banco de Horas** editável por projeto e membro, com resumo por projeto, por pessoa e tabela cruzada
+- Horas acumuladas aparecem nos cards de demandas e podem ser consultadas na Liv
 
 ## Cadastro e acesso
 
@@ -38,6 +41,16 @@ O cadastro grava o usuário na tabela `usuarios` do Supabase por meio da funçã
 
 Se o banco já estava configurado antes, rode novamente o arquivo inteiro: ele
 adiciona as colunas de aprovação e as funções de administração.
+
+O **Banco de Horas** usa a tabela `banco_horas` com as colunas `projeto` e
+`demanda_id`. Se você já tinha criado a versão inicial da tabela, rode
+novamente o arquivo: o bloco do Banco de Horas adiciona as novas colunas sem
+apagar os lançamentos existentes.
+
+Cada lançamento de horas escolhe um projeto cadastrado em **Demandas**. A
+página do Banco de Horas mostra a planilha editável, o total por projeto, o
+total por membro e uma tabela cruzada membro × projeto. As horas do mês também
+aparecem nos cards de demandas.
 
 Para trocar a senha mestra, ajuste `SENHA_MESTRA_PADRAO` em `app.py` **e** o hash
 dentro de `cadastrar_usuario` no `schema.sql`.
