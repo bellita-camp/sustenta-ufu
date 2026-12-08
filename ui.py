@@ -231,7 +231,10 @@ header[data-testid="stHeader"] {
   background: transparent;
   height: 2.6rem;
 }
-#MainMenu, footer, [data-testid="stToolbar"], .stDeployButton { display: none !important; }
+#MainMenu, footer, .stDeployButton,
+[data-testid="stAppDeployButton"],
+[data-testid="stToolbarActions"] { display: none !important; }
+[data-testid="stToolbar"] { background: transparent !important; }
 [data-testid="stHeaderActionElements"] { display: none !important; }
 
 h1, h2, h3, h4, h5 {
@@ -268,8 +271,30 @@ section[data-testid="stSidebar"] > div { background: transparent; }
   border-radius: 11px;
   padding: 3px;
 }
-[data-testid="stSidebarCollapseButton"] button { color: #9ED3B4 !important; }
+[data-testid="stSidebarCollapseButton"] { visibility: visible !important; }
+[data-testid="stSidebarCollapseButton"] button {
+  color: #9ED3B4 !important;
+  visibility: visible !important;
+}
 [data-testid="stSidebarCollapseButton"] [data-testid="stIconMaterial"] { color: #9ED3B4 !important; }
+
+[data-testid="stExpandSidebarButton"] {
+  display: inline-flex !important;
+  visibility: visible !important;
+  align-items: center;
+  justify-content: center;
+  width: 2rem !important;
+  height: 2rem !important;
+  margin: .55rem !important;
+  border-radius: 10px !important;
+  background: #0B2A1E !important;
+  border: 1px solid rgba(255,255,255,.14) !important;
+  color: #DFF5E6 !important;
+  box-shadow: 0 6px 16px -12px rgba(11,42,30,.7);
+}
+[data-testid="stExpandSidebarButton"] [data-testid="stIconMaterial"] {
+  color: #DFF5E6 !important;
+}
 
 [data-testid="stSidebar"] p,
 [data-testid="stSidebar"] span,
