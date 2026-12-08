@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-labelledby="livTitulo">
+  <title id="livTitulo">Liv, a assistente-folha da Sustenta</title>
+  <defs>
+    <linearGradient id="folha" x1="22" y1="20" x2="94" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8ED97A"/>
+      <stop offset="0.55" stop-color="#57B96D"/>
+      <stop offset="1" stop-color="#2F8A57"/>
+    </linearGradient>
+    <linearGradient id="agua" x1="30" y1="78" x2="92" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#69DAE7"/>
+      <stop offset="1" stop-color="#1EA4C3"/>
+    </linearGradient>
+    <linearGradient id="broto" x1="50" y1="8" x2="64" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#93DF7C"/>
+      <stop offset="1" stop-color="#3A9C60"/>
+    </linearGradient>
+  </defs>
+
+  <circle cx="60" cy="60" r="58" fill="#E9F6EC"/>
+  <circle cx="60" cy="60" r="58" fill="none" stroke="#D4EBD9" stroke-width="1.5"/>
+
+  <!-- pernas -->
+  <path d="M50.5 94v10.5" stroke="#2F8A57" stroke-width="4.6" stroke-linecap="round"/>
+  <path d="M69.5 94v10.5" stroke="#2F8A57" stroke-width="4.6" stroke-linecap="round"/>
+  <ellipse cx="47.6" cy="107" rx="5.4" ry="3.2" fill="#2F8A57"/>
+  <ellipse cx="72.4" cy="107" rx="5.4" ry="3.2" fill="#2F8A57"/>
+
+  <!-- bracos -->
+  <path d="M33 65c-9-2.5-13.5-8-14.5-15" fill="none" stroke="#2F8A57" stroke-width="4.6" stroke-linecap="round"/>
+  <circle cx="18" cy="48" r="4.4" fill="#2F8A57"/>
+  <path d="M87 65c8 2.2 12.4 7 13.4 13.5" fill="none" stroke="#2F8A57" stroke-width="4.6" stroke-linecap="round"/>
+  <circle cx="101" cy="81" r="4.4" fill="#2F8A57"/>
+
+  <!-- broto -->
+  <path d="M60 23V14" stroke="#2F8A57" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M60 18.5c-5.4-1.6-9.4-5.7-9.8-9.6 5 .1 9.2 3.6 9.8 9.6Z" fill="url(#broto)"/>
+  <path d="M60 16.5c4.6-1.4 8-4.8 8.4-8.2-4.3.1-7.9 3-8.4 8.2Z" fill="url(#broto)"/>
+
+  <!-- corpo-folha -->
+  <path d="M60 22c18.6 8.2 32 22.2 32 41.4C92 83 77.7 96.3 60 98.5 42.3 96.3 28 83 28 63.4 28 44.2 41.4 30.2 60 22Z" fill="url(#folha)"/>
+  <path d="M45 35.5c-6.8 7.6-9 16.2-8.6 24" fill="none" stroke="#FFFFFF" stroke-opacity=".34" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- agua -->
+  <path d="M28.4 76.5c12 8.3 51.2 8.3 63.2 0-1.8 12.5-14.4 20.7-31.6 22-17.2-1.3-29.8-9.5-31.6-22Z" fill="url(#agua)"/>
+
+  <!-- nervuras -->
+  <path d="M60 27.5c-1.2 7.3-1.3 13.2-1 18.5" fill="none" stroke="#EAFBEA" stroke-opacity=".6" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M59.4 34.5 51 29M59.4 41.5l8-5.2" fill="none" stroke="#EAFBEA" stroke-opacity=".45" stroke-width="1.5" stroke-linecap="round"/>
+
+  <!-- rosto -->
+  <circle cx="49.4" cy="56.6" r="2.7" fill="#123B2A"/>
+  <circle cx="70.6" cy="56.6" r="2.7" fill="#123B2A"/>
+  <circle cx="50.4" cy="55.7" r=".9" fill="#FFFFFF" fill-opacity=".9"/>
+  <circle cx="71.6" cy="55.7" r=".9" fill="#FFFFFF" fill-opacity=".9"/>
+  <path d="M53.3 64.2c4 4.4 9.4 4.4 13.4 0" fill="none" stroke="#123B2A" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="43.1" cy="62.6" r="3.2" fill="#FFD9C4" fill-opacity=".65"/>
+  <circle cx="76.9" cy="62.6" r="3.2" fill="#FFD9C4" fill-opacity=".65"/>
+</svg>
