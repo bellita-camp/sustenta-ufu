@@ -323,17 +323,19 @@ section[data-testid="stSidebar"] > div { background: transparent; }
   font-size: .78rem;
   letter-spacing: .02em;
 }
-.user-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.user-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; flex: 1; }
 .user-meta b {
   color: #FFFFFF;
   font-size: .84rem;
   font-weight: 600;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .user-meta span {
   color: #92C7A9 !important;
-  font-size: .68rem;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: .65rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .user-role {
   margin-left: auto;
@@ -1192,8 +1194,7 @@ def iniciais(nome: str) -> str:
     return (partes[0][0] + partes[-1][0]).upper()
 
 
-def usuario_sidebar(nome: str, email: str, admin: bool) -> None:
-    papel = "Admin" if admin else "Equipe"
+def usuario_sidebar(nome: str, email: str, admin: bool = False) -> None:
     st.markdown(
         f"""
         <div class="user-card">
@@ -1202,7 +1203,6 @@ def usuario_sidebar(nome: str, email: str, admin: bool) -> None:
             <b>{html.escape(nome or 'Membro')}</b>
             <span>{html.escape(email or 'sustenta@ufu.br')}</span>
           </div>
-          <span class="user-role">{papel}</span>
         </div>
         """,
         unsafe_allow_html=True,
