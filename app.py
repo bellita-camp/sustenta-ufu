@@ -173,18 +173,12 @@ def tela_autenticacao():
                             ).execute()
                             if res.data:
                                 usuario = res.data[0]
-                                if usuario.get("aprovado"):
-                                    entrar(
-                                        email_limpo,
-                                        usuario["nome"],
-                                        admin=bool(usuario.get("admin")),
-                                        senha_hash=senha_hash,
-                                    )
-                                else:
-                                    st.warning(
-                                        "Seu cadastro foi criado, mas ainda está "
-                                        "**aguardando a aprovação** de um administrador."
-                                    )
+                                entrar(
+                                    email_limpo,
+                                    usuario["nome"],
+                                    admin=bool(usuario.get("admin")),
+                                    senha_hash=senha_hash,
+                                )
                             else:
                                 st.error(
                                     "E-mail ou senha incorretos. Se ainda não tem "
@@ -198,15 +192,15 @@ def tela_autenticacao():
 
             st.markdown(
                 '<div class="auth-note"><b>Primeiro acesso?</b> Crie seu cadastro '
-                "na aba ao lado. A liberação é feita por um administrador da "
-                "diretoria.</div>",
+                "na aba ao lado. O acesso é liberado na hora com a senha mestre "
+                "da diretoria.</div>",
                 unsafe_allow_html=True,
             )
 
         with aba_cadastro:
             st.caption(
-                "Crie seu acesso individual. O cadastro fica pendente até a "
-                "aprovação de um administrador."
+                "Crie seu acesso individual. O cadastro é liberado na hora; "
+                "basta usar a senha mestre da diretoria."
             )
             with st.form("form_cadastro", clear_on_submit=True):
                 nome = st.text_input(
@@ -254,8 +248,8 @@ def tela_autenticacao():
                                 },
                             ).execute()
                             st.session_state.flash_auth = (
-                                f"Cadastro de **{nome_limpo}** enviado! "
-                                "Aguarde a aprovação de um administrador para entrar."
+                                f"Cadastro de **{nome_limpo}** criado! "
+                                "Use seu e-mail e a senha mestre para entrar."
                             )
                             st.session_state.pending_login_email = email_novo_limpo
                             st.session_state.forcar_tab_login = True
@@ -454,153 +448,6 @@ def _horas_por_demanda(
 
 
 # ---------------------------------------------------------------------------
-# Equipe
-# ---------------------------------------------------------------------------
-def render_equipe():
-    token = (get_secret("ADMIN_TOKEN") or "").strip()
-    if not token:
-        ui.hero(
-            "Equipe & aprovações",
-            "Gerencie acessos e mantenha a equipe atualizada.",
-            eyebrow="Pessoas",
-            icone="users",
-        )
-        st.error(
-            "O token de administrador não está configurado. Defina a variável "
-            "`ADMIN_TOKEN` no Render (ou no secrets.toml local)."
-        )
-        return
-
-    try:
-        resposta = supabase.rpc("listar_usuarios", {"p_token": token}).execute()
-        usuarios = resposta.data or []
-    except Exception as exc:
-        ui.hero(
-            "Equipe & aprovações",
-            "Gerencie acessos e mantenha a equipe atualizada.",
-            eyebrow="Pessoas",
-            icone="users",
-        )
-        st.error(f"Não foi possível carregar a equipe: {exc}")
-        return
-
-    pendentes = [u for u in usuarios if not u.get("aprovado")]
-    aprovados = [u for u in usuarios if u.get("aprovado")]
-    administradores = sum(1 for u in usuarios if u.get("admin"))
-
-    ui.hero(
-        "Equipe & aprovações",
-        "Aprove novos cadastros e acompanhe quem já tem acesso ao painel.",
-        eyebrow="Pessoas",
-        icone="users",
-        chips=[
-            ("clock", f"{len(pendentes)} aguardando aprovação"),
-            ("check", f"{len(aprovados)} com acesso"),
-            ("shield", f"{administradores} administrador(es)"),
-        ],
-    )
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric(
-        "Aguardando aprovação",
-        len(pendentes),
-        icon=":material/pending_actions:",
-        border=True,
-    )
-    c2.metric(
-        "Equipe aprovada",
-        len(aprovados),
-        icon=":material/verified_user:",
-        border=True,
-    )
-    c3.metric(
-        "Administradores",
-        administradores,
-        icon=":material/admin_panel_settings:",
-        border=True,
-    )
-
-    ui.secao(
-        "Cadastros pendentes",
-        "Aprove apenas pessoas da equipe Sustenta.",
-        "clock",
-    )
-    if not pendentes:
-        ui.vazio(
-            "Nenhum cadastro pendente",
-            "Quando alguém criar um acesso, ele aparece aqui para aprovação.",
-            "check_circle",
-        )
-    else:
-        for usuario in pendentes:
-            with st.container(border=True):
-                info, aprovar, recusar = st.columns([4, 1.2, 1.2])
-                with info:
-                    st.markdown(
-                        f"**{html_lib.escape(usuario['nome'])}**  \n"
-                        f"{html_lib.escape(usuario['email'])}  \n"
-                        f"Solicitado em {formatar_data(usuario.get('criado_em'))}"
-                    )
-                if aprovar.button(
-                    "Aprovar",
-                    key=f"aprovar_{usuario['id']}",
-                    width="stretch",
-                    type="primary",
-                    icon=":material/check:",
-                ):
-                    try:
-                        supabase.rpc(
-                            "aprovar_usuario",
-                            {"p_token": token, "p_usuario_id": usuario["id"]},
-                        ).execute()
-                        st.rerun()
-                    except Exception as exc:
-                        st.error(f"Erro ao aprovar: {exc}")
-                if recusar.button(
-                    "Recusar",
-                    key=f"recusar_{usuario['id']}",
-                    width="stretch",
-                    icon=":material/delete:",
-                ):
-                    try:
-                        supabase.rpc(
-                            "excluir_usuario",
-                            {"p_token": token, "p_usuario_id": usuario["id"]},
-                        ).execute()
-                        st.rerun()
-                    except Exception as exc:
-                        st.error(f"Erro ao recusar: {exc}")
-
-    ui.secao(
-        "Equipe com acesso",
-        "Pessoas aprovadas que já podem entrar no painel.",
-        "users",
-    )
-    if not aprovados:
-        ui.vazio(
-            "Nenhum usuário aprovado ainda",
-            "As aprovações feitas acima aparecem nesta lista.",
-            "users",
-        )
-    else:
-        for usuario in aprovados:
-            admin = bool(usuario.get("admin"))
-            papel = "Administrador" if admin else "Equipe"
-            badge = "badge-admin" if admin else "badge"
-            st.markdown(
-                f"""
-                <div class="card-item">
-                    <span class="badge {badge}">{ui.icon("shield" if admin else "leaf", 11)} {papel}</span>
-                    <h4>{html_lib.escape(usuario['nome'])}</h4>
-                    <div class="card-meta">
-                        <span>{ui.icon("mail", 13)} {html_lib.escape(usuario['email'])}</span>
-                    </div>
-                </div>""",
-                unsafe_allow_html=True,
-            )
-
-
-# ---------------------------------------------------------------------------
 # Navegação
 # ---------------------------------------------------------------------------
 PAGINAS = [
@@ -613,7 +460,6 @@ PAGINAS = [
     ("Banco de horas", "schedule"),
     ("Liv — Assistente", "smart_toy"),
 ]
-PAGINA_EQUIPE = ("Equipe & aprovações", "group")
 
 
 def _slug(texto: str) -> str:
@@ -625,8 +471,6 @@ def _navegacao_sidebar(alertas: int) -> str:
     if "pagina_atual" not in st.session_state:
         st.session_state.pagina_atual = pagina_atual
     opcoes = list(PAGINAS)
-    if st.session_state.usuario_admin:
-        opcoes.append(PAGINA_EQUIPE)
     labels = [label for label, _ in opcoes]
     if pagina_atual not in labels:
         pagina_atual = "Visão geral"
@@ -1248,8 +1092,6 @@ def dashboard_principal():
         )
     elif pagina == "Liv — Assistente":
         render_liv(resumo, st.session_state.usuario_nome)
-    elif pagina == "Equipe & aprovações" and st.session_state.usuario_admin:
-        render_equipe()
 
 
 if st.session_state.logado:

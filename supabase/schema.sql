@@ -74,14 +74,14 @@ create index if not exists banco_horas_membro_idx on public.banco_horas (membro)
 create index if not exists banco_horas_demanda_idx on public.banco_horas (demanda_id);
 create index if not exists banco_horas_projeto_idx on public.banco_horas (projeto);
 
--- Login / aprovação ------------------------------------------
+-- Login / cadastro -------------------------------------------
 -- A tabela usuarios não fica exposta na API pública. O login e o
--- gerenciamento de cadastros são feitos por funções SECURITY DEFINER.
+-- cadastro são feitos por funções SECURITY DEFINER.
 alter table public.usuarios enable row level security;
 alter table public.usuarios add column if not exists criado_em timestamptz not null default now();
--- Bancos antigos podem não ter as colunas de aprovação. O default true
--- preserva o acesso de quem já existe; depois o default passa a ser false
--- e novos cadastros entram pendentes pela função cadastrar_usuario.
+-- Bancos antigos podem não ter as colunas de controle. O default true
+-- preserva o acesso de quem já existe; novos cadastros são gravados
+-- como aprovados pela função cadastrar_usuario.
 alter table public.usuarios add column if not exists aprovado boolean not null default true;
 alter table public.usuarios add column if not exists admin boolean not null default false;
 alter table public.usuarios alter column aprovado set default false;
@@ -98,8 +98,8 @@ begin
     end loop;
 end $$;
 
--- Devolve nome, se é admin e se está aprovado. A aplicação só deixa
--- entrar quando aprovado = true.
+-- Devolve nome, se é admin e se está aprovado. O app usa o nome e o
+-- papel; todo cadastro novo já entra aprovado.
 drop function if exists public.autenticar(text, text);
 create or replace function public.autenticar(p_email text, p_senha_hash text)
 returns table (nome text, admin boolean, aprovado boolean)
@@ -122,8 +122,8 @@ grant execute on function public.autenticar(text, text) to anon, authenticated;
 -- abaixo é o SHA-256 de "Sustenta2026!" (senha mestra padrão).
 -- Se você trocar a senha mestra, gere o novo hash e atualize aqui:
 --   python3 -c "import hashlib; print(hashlib.sha256(b'NOVA_SENHA').hexdigest())"
--- Todo cadastro novo entra como PENDENTE e precisa da aprovação de
--- um administrador.
+-- Todo cadastro novo entra aprovado e pode acessar imediatamente. A senha
+-- mestra continua sendo a única exigência para criar o acesso.
 create or replace function public.cadastrar_usuario(
     p_nome text,
     p_email text,
@@ -153,7 +153,7 @@ begin
     end if;
 
     insert into public.usuarios (nome, email, senha_hash, aprovado, admin)
-    values (v_nome, v_email, p_senha_hash, false, false);
+    values (v_nome, v_email, p_senha_hash, true, false);
 
     return query select v_nome;
 end;
