@@ -28,3 +28,10 @@ jobs:
           done
           echo "Site não respondeu com HTTP 200."
           exit 1
+
+      - name: Manter o Supabase ativo
+        run: |
+          # Chave publishable (pública, protegida por RLS nas tabelas sensíveis).
+          curl -sS -o /dev/null -w "Supabase: HTTP %{http_code}\n" --max-time 30 \
+            -H "apikey: sb_publishable_RtU2LPM14URw3r_qZDcDEA_-EaFfjcQ" \
+            "https://ityqghlmawmjndnypiwg.supabase.co/rest/v1/demandas?select=id&limit=1"

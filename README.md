@@ -102,9 +102,11 @@ streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headl
 ### Manter o site acordado
 
 O plano `free` do Render adormece o serviço após cerca de 15 minutos sem
-tráfego (a primeira visita depois disso leva ~20 s para acordar). O workflow
+tráfego (a primeira visita depois disso leva ~20 s para acordar), e o plano
+`free` do Supabase pausa projetos após 7 dias sem atividade. O workflow
 [`.github/workflows/keep-alive.yml`](.github/workflows/keep-alive.yml) faz um
-ping em `/_stcore/health` a cada 5 minutos para manter o serviço ativo.
+ping em `/_stcore/health` e uma consulta leve na API do Supabase a cada 5
+minutos para manter os dois ativos.
 
 - Para testar manualmente: **GitHub → Actions → Manter site acordado → Run workflow**.
 - O GitHub pausa workflows agendados após 60 dias sem atividade no repositório;
