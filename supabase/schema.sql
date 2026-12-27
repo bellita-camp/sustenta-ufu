@@ -74,6 +74,16 @@ create index if not exists banco_horas_membro_idx on public.banco_horas (membro)
 create index if not exists banco_horas_demanda_idx on public.banco_horas (demanda_id);
 create index if not exists banco_horas_projeto_idx on public.banco_horas (projeto);
 
+-- Permissões da API pública para as tabelas operacionais ----------
+-- O app usa a chave publishable (anon) sem sessão de usuário; estas
+-- tabelas precisam de CRUD via PostgREST. A tabela usuarios continua
+-- protegida por RLS e só é acessada pelas funções abaixo.
+grant select, insert, update, delete
+    on public.demandas, public.financeiro, public.banco_horas
+    to anon, authenticated;
+grant usage, select on all sequences in schema public
+    to anon, authenticated;
+
 -- Login / cadastro -------------------------------------------
 -- A tabela usuarios não fica exposta na API pública. O login e o
 -- cadastro são feitos por funções SECURITY DEFINER.
