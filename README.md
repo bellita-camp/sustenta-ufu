@@ -99,6 +99,21 @@ Comando de start usado no Render:
 streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
 ```
 
+### Manter o site acordado
+
+O plano `free` do Render adormece o serviço após cerca de 15 minutos sem
+tráfego (a primeira visita depois disso leva ~20 s para acordar). O workflow
+[`.github/workflows/keep-alive.yml`](.github/workflows/keep-alive.yml) faz um
+ping em `/_stcore/health` a cada 5 minutos para manter o serviço ativo.
+
+- Para testar manualmente: **GitHub → Actions → Manter site acordado → Run workflow**.
+- O GitHub pausa workflows agendados após 60 dias sem atividade no repositório;
+  se isso acontecer, basta rodar o workflow manualmente ou fazer um novo commit.
+- Alternativa mais robusta (e recomendada): um monitor externo gratuito como
+  UptimeRobot ou cron-job.org apontando para
+  `https://dashboard.sustentaconsultoria.com/_stcore/health` a cada 5 minutos,
+  ou migrar o serviço do Render para um plano pago, que não adormece.
+
 ## Segurança
 
 - `.streamlit/secrets.toml` e `venv/` estão no `.gitignore`.

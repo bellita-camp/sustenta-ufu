@@ -1,0 +1,30 @@
+name: Manter site acordado
+
+on:
+  schedule:
+    # A cada 5 minutos. O Render adormece o plano gratuito após ~15 min sem tráfego.
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Acordar o serviço no Render
+        run: |
+          url="https://dashboard.sustentaconsultoria.com/_stcore/health"
+          for i in 1 2 3; do
+            code=$(curl -sS -o /tmp/health.txt -w '%{http_code}' --max-time 90 "$url" || true)
+            echo "Tentativa $i: HTTP $code"
+            if [ "$code" = "200" ]; then
+              echo "Site respondendo: $(cat /tmp/health.txt)"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Site não respondeu com HTTP 200."
+          exit 1
